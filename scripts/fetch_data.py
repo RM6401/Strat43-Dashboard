@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -33,7 +34,7 @@ def download_series(ticker: str, auto_adjust: bool) -> pd.DataFrame:
         raise RuntimeError(f"Failed to download data for {ticker}")
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
-    df.index = pd.to_datetime(df.index).tz_localize(None)
+    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
     df = df[~df.index.duplicated(keep="last")].sort_index()
     return df[["Close"]].dropna()
 
@@ -52,6 +53,18 @@ def compute_cagr(equity: pd.Series) -> float:
     return float(((equity.iloc[-1] / equity.iloc[0]) ** (1.0 / years) - 1.0) * 100.0)
 
 
+def sanitize_json(obj):
+    """Convert any float NaN/Inf values to None so output is strictly valid JSON."""
+    if isinstance(obj, dict):
+        return {k: sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [sanitize_json(v) for v in obj]
+    if isinstance(obj, (float, np.floating)):
+        val = float(obj)
+        return None if (math.isnan(val) or math.isinf(val)) else val
+    return obj
+
+
 def main():
     # 1. Fetch market data
     spx = download_series(INDEX_TICKER, auto_adjust=False).rename(columns={"Close": "spx_close"})
@@ -59,6 +72,10 @@ def main():
     boxx = download_series(RISK_OFF_ETF, auto_adjust=True).rename(columns={"Close": "boxx_close"})
 
     df = spx.join(spy, how="left").join(boxx, how="left")
+    # Carry forward latest ETF close if ^GSPC updates intraday slightly ahead of SPY/BOXX
+    df["etf_close"] = df["etf_close"].ffill()
+    df["boxx_close"] = df["boxx_close"].ffill()
+
     df["dma200"] = df["spx_close"].rolling(window=DMA_WINDOW).mean()
     df["pct_vs_dma"] = (df["spx_close"] / df["dma200"] - 1.0) * 100.0
     df["buy_band"] = df["dma200"] * (1.0 + BUY_THRESHOLD_PCT / 100.0)
@@ -82,7 +99,6 @@ def main():
     )
 
     # 3. Run Strat43 state machine (Signal at close of day T -> Held starting day T+1)
-    # Initialize state on the first valid 200 DMA day
     state = RISK_ON_ETF if valid["spx_close"].iloc[0] >= valid["dma200"].iloc[0] else RISK_OFF_ETF
 
     held_today_list = []
@@ -138,7 +154,6 @@ def main():
     bt["strat_ret"] = np.where(
         bt["held_today"] == RISK_ON_ETF, bt["etf_ret"], bt["boxx_ret"]
     )
-    # Zero out first-row return so all curves begin cleanly at $10,000
     bt.iloc[0, bt.columns.get_loc("strat_ret")] = 0.0
     bt["strat_equity"] = 10000.0 * (1.0 + bt["strat_ret"]).cumprod()
     bt["etf_equity"] = 10000.0 * (1.0 + bt["etf_ret"]).cumprod()
@@ -167,7 +182,6 @@ def main():
     target_next_day = str(latest["eod_signal"])
     switch_triggered = target_next_day != held_today
 
-    # Distance to the next flip threshold relative to current position
     if target_next_day == RISK_ON_ETF:
         next_trigger_type = f"SELL to {RISK_OFF_ETF} (-{abs(SELL_THRESHOLD_PCT):.0f}%)"
         next_trigger_price = sell_level
@@ -180,74 +194,76 @@ def main():
         distance_pct = (buy_level / spx_price - 1.0) * 100.0
 
     # 6. Build JSON payload
-    payload = {
-        "meta": {
-            "name": "Strat43 Dashboard",
-            "index_ticker": INDEX_TICKER,
-            "risk_on_etf": RISK_ON_ETF,
-            "risk_off_etf": RISK_OFF_ETF,
-            "dma_window": DMA_WINDOW,
-            "buy_threshold_pct": BUY_THRESHOLD_PCT,
-            "sell_threshold_pct": SELL_THRESHOLD_PCT,
-            "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "updated_ny": now_ny.strftime("%Y-%m-%d %I:%M %p %Z"),
-            "latest_bar_date": last_bar_date.strftime("%Y-%m-%d"),
-            "is_intraday": is_intraday,
-            "market_status": (
-                "LIVE INTRADAY (Pending 4:00 PM ET Close)"
-                if is_intraday
-                else "CONFIRMED DAILY CLOSE"
-            ),
-        },
-        "current": {
-            "held_today": held_today,
-            "target_next_day": target_next_day,
-            "switch_triggered": switch_triggered,
-            "spx_price": round(spx_price, 2),
-            "spx_chg_pct": round(spx_chg_pct, 2),
-            "dma200": round(dma200, 2),
-            "pct_vs_dma": round(pct_vs_dma, 2),
-            "buy_level": round(buy_level, 2),
-            "sell_level": round(sell_level, 2),
-            "etf_price": round(etf_price, 2),
-            "etf_chg_pct": round(etf_chg_pct, 2),
-            "boxx_price": round(boxx_price, 2),
-            "boxx_chg_pct": round(boxx_chg_pct, 2),
-            "next_trigger_type": next_trigger_type,
-            "next_trigger_price": round(next_trigger_price, 2),
-            "distance_pts": round(distance_pts, 2),
-            "distance_pct": round(distance_pct, 2),
-        },
-        "performance": {
-            "start_date": bt.index[0].strftime("%Y-%m-%d"),
-            "end_date": bt.index[-1].strftime("%Y-%m-%d"),
-            "strat_total_return_pct": round(float((bt["strat_equity"].iloc[-1] / 10000.0 - 1.0) * 100.0), 2),
-            "etf_total_return_pct": round(float((bt["etf_equity"].iloc[-1] / 10000.0 - 1.0) * 100.0), 2),
-            "boxx_total_return_pct": round(float((bt["boxx_equity"].iloc[-1] / 10000.0 - 1.0) * 100.0), 2),
-            "strat_cagr_pct": round(compute_cagr(bt["strat_equity"]), 2),
-            "etf_cagr_pct": round(compute_cagr(bt["etf_equity"]), 2),
-            "strat_max_dd_pct": round(compute_max_drawdown(bt["strat_equity"]), 2),
-            "etf_max_dd_pct": round(compute_max_drawdown(bt["etf_equity"]), 2),
-            "dates": [d.strftime("%Y-%m-%d") for d in bt.index],
-            "strat_equity": [round(float(x), 2) for x in bt["strat_equity"]],
-            "etf_equity": [round(float(x), 2) for x in bt["etf_equity"]],
-            "boxx_equity": [round(float(x), 2) for x in bt["boxx_equity"]],
-        },
-        "price_series": {
-            "dates": [d.strftime("%Y-%m-%d") for d in valid.index],
-            "spx": [round(float(x), 2) for x in valid["spx_close"]],
-            "dma200": [round(float(x), 2) for x in valid["dma200"]],
-            "buy_band": [round(float(x), 2) for x in valid["buy_band"]],
-            "sell_band": [round(float(x), 2) for x in valid["sell_band"]],
-            "pct_vs_dma": [round(float(x), 2) for x in valid["pct_vs_dma"]],
-            "held_today": [str(x) for x in valid["held_today"]],
-        },
-        "transitions": list(reversed(transitions)),
-    }
+    payload = sanitize_json(
+        {
+            "meta": {
+                "name": "Strat43 Dashboard",
+                "index_ticker": INDEX_TICKER,
+                "risk_on_etf": RISK_ON_ETF,
+                "risk_off_etf": RISK_OFF_ETF,
+                "dma_window": DMA_WINDOW,
+                "buy_threshold_pct": BUY_THRESHOLD_PCT,
+                "sell_threshold_pct": SELL_THRESHOLD_PCT,
+                "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "updated_ny": now_ny.strftime("%Y-%m-%d %I:%M %p %Z"),
+                "latest_bar_date": last_bar_date.strftime("%Y-%m-%d"),
+                "is_intraday": is_intraday,
+                "market_status": (
+                    "LIVE INTRADAY (Pending 4:00 PM ET Close)"
+                    if is_intraday
+                    else "CONFIRMED DAILY CLOSE"
+                ),
+            },
+            "current": {
+                "held_today": held_today,
+                "target_next_day": target_next_day,
+                "switch_triggered": switch_triggered,
+                "spx_price": round(spx_price, 2),
+                "spx_chg_pct": round(spx_chg_pct, 2),
+                "dma200": round(dma200, 2),
+                "pct_vs_dma": round(pct_vs_dma, 2),
+                "buy_level": round(buy_level, 2),
+                "sell_level": round(sell_level, 2),
+                "etf_price": round(etf_price, 2),
+                "etf_chg_pct": round(etf_chg_pct, 2),
+                "boxx_price": round(boxx_price, 2),
+                "boxx_chg_pct": round(boxx_chg_pct, 2),
+                "next_trigger_type": next_trigger_type,
+                "next_trigger_price": round(next_trigger_price, 2),
+                "distance_pts": round(distance_pts, 2),
+                "distance_pct": round(distance_pct, 2),
+            },
+            "performance": {
+                "start_date": bt.index[0].strftime("%Y-%m-%d"),
+                "end_date": bt.index[-1].strftime("%Y-%m-%d"),
+                "strat_total_return_pct": round(float((bt["strat_equity"].iloc[-1] / 10000.0 - 1.0) * 100.0), 2),
+                "etf_total_return_pct": round(float((bt["etf_equity"].iloc[-1] / 10000.0 - 1.0) * 100.0), 2),
+                "boxx_total_return_pct": round(float((bt["boxx_equity"].iloc[-1] / 10000.0 - 1.0) * 100.0), 2),
+                "strat_cagr_pct": round(compute_cagr(bt["strat_equity"]), 2),
+                "etf_cagr_pct": round(compute_cagr(bt["etf_equity"]), 2),
+                "strat_max_dd_pct": round(compute_max_drawdown(bt["strat_equity"]), 2),
+                "etf_max_dd_pct": round(compute_max_drawdown(bt["etf_equity"]), 2),
+                "dates": [d.strftime("%Y-%m-%d") for d in bt.index],
+                "strat_equity": [round(float(x), 2) for x in bt["strat_equity"]],
+                "etf_equity": [round(float(x), 2) for x in bt["etf_equity"]],
+                "boxx_equity": [round(float(x), 2) for x in bt["boxx_equity"]],
+            },
+            "price_series": {
+                "dates": [d.strftime("%Y-%m-%d") for d in valid.index],
+                "spx": [round(float(x), 2) for x in valid["spx_close"]],
+                "dma200": [round(float(x), 2) for x in valid["dma200"]],
+                "buy_band": [round(float(x), 2) for x in valid["buy_band"]],
+                "sell_band": [round(float(x), 2) for x in valid["sell_band"]],
+                "pct_vs_dma": [round(float(x), 2) for x in valid["pct_vs_dma"]],
+                "held_today": [str(x) for x in valid["held_today"]],
+            },
+            "transitions": list(reversed(transitions)),
+        }
+    )
 
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+        json.dump(payload, f, indent=2, allow_nan=False)
 
     print(f"Generated {OUTPUT_PATH} | Latest Bar: {last_bar_date} | Target Next Day: {target_next_day}")
 
