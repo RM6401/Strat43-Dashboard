@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Strat43 Dashboard — 200 DMA Strategy</title>
+  <title>Strat43 Dashboard — S&amp;P 500 200 DMA Strategy</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
   <style>
     body { background-color: #0b0f19; color: #e2e8f0; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
     .card { background: #111827; border: 1px solid #1f2937; border-radius: 0.75rem; }
@@ -15,7 +15,7 @@
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
     <!-- Header -->
-    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-800 pb-5">
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-5">
       <div>
         <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">Strat43 Dashboard</h1>
@@ -24,27 +24,14 @@
           </span>
         </div>
         <p class="text-sm text-slate-400 mt-1">
-          <span id="ruleIndexName">S&amp;P 500</span> (<code id="ruleIndexTicker" class="text-slate-300">^GSPC</code>) 200 DMA Hysteresis Model &bull;
+          S&amp;P 500 (<code class="text-slate-300">^GSPC</code>) 200 DMA Hysteresis Model &bull;
           Buy <span id="ruleRiskOn" class="text-emerald-400 font-medium">SPY</span> next day after close &ge; +4% &bull;
           Sell to <span id="ruleRiskOff" class="text-sky-400 font-medium">BOXX</span> next day after close &le; -3%
         </p>
       </div>
-
-      <div class="flex flex-col sm:flex-row sm:items-center gap-4">
-        <!-- Strategy Switcher -->
-        <div class="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-1 self-start">
-          <button data-strategy="spx" class="strategy-btn px-3 py-1.5 text-xs font-semibold rounded-md transition bg-indigo-600 text-white">
-            S&amp;P 500 / SPY
-          </button>
-          <button data-strategy="ndx" class="strategy-btn px-3 py-1.5 text-xs font-semibold rounded-md transition text-slate-300 hover:text-white">
-            NASDAQ 100 / TQQQ
-          </button>
-        </div>
-
-        <div class="text-xs text-slate-400 sm:text-right space-y-0.5">
-          <div>Latest Data Bar: <span id="latestBarDate" class="text-slate-200 font-medium">--</span></div>
-          <div>Last Refreshed: <span id="lastUpdated" class="text-slate-200 font-medium">--</span></div>
-        </div>
+      <div class="text-xs text-slate-400 md:text-right space-y-0.5">
+        <div>Latest Data Bar: <span id="latestBarDate" class="text-slate-200 font-medium">--</span></div>
+        <div>Last Refreshed: <span id="lastUpdated" class="text-slate-200 font-medium">--</span></div>
       </div>
     </header>
 
@@ -70,9 +57,9 @@
     <!-- KPI Grid -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
       <div class="card p-4">
-        <div id="kpiIndexLabel" class="text-xs text-slate-400 uppercase tracking-wider">S&amp;P 500 (^GSPC)</div>
-        <div id="indexPrice" class="text-2xl font-bold text-white mt-1">--</div>
-        <div id="indexChg" class="text-xs font-medium mt-1">--</div>
+        <div class="text-xs text-slate-400 uppercase tracking-wider">S&amp;P 500 (^GSPC)</div>
+        <div id="spxPrice" class="text-2xl font-bold text-white mt-1">--</div>
+        <div id="spxChg" class="text-xs font-medium mt-1">--</div>
       </div>
 
       <div class="card p-4">
@@ -102,9 +89,9 @@
       </div>
 
       <div class="card p-4">
-        <div id="stratCompareLabel" class="text-xs text-slate-400 uppercase tracking-wider">Strat43 vs SPY (Since BOXX)</div>
+        <div class="text-xs text-slate-400 uppercase tracking-wider">Strat43 vs SPY (Since BOXX)</div>
         <div id="stratReturn" class="text-2xl font-bold text-emerald-400 mt-1">--</div>
-        <div id="etfReturnSub" class="text-xs text-slate-400 mt-1">--</div>
+        <div id="spyReturnSub" class="text-xs text-slate-400 mt-1">--</div>
       </div>
     </section>
 
@@ -112,7 +99,7 @@
     <section class="card p-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
         <div>
-          <h2 class="text-sm font-semibold text-white uppercase tracking-wider">200 DMA Signal Band Gauge</h2>
+          <h2 class="text-sm font-semibold text-white uppercase tracking-wider">S&amp;P 500 200 DMA Signal Band Gauge</h2>
           <p class="text-xs text-slate-400">Hysteresis Zone (-3% to +4%): hold current position to filter whipsaws</p>
         </div>
         <div class="text-xs font-mono text-slate-300 space-x-3">
@@ -122,7 +109,6 @@
         </div>
       </div>
 
-      <!-- Visual Bar spanning -10% to +10% -->
       <div class="relative pt-6 pb-5">
         <div class="h-3 w-full rounded-full overflow-hidden flex bg-slate-800">
           <div class="h-full bg-rose-500/40 border-r border-rose-400" style="width: 35%"></div>
@@ -130,40 +116,42 @@
           <div class="h-full bg-emerald-500/40" style="width: 30%"></div>
         </div>
 
-        <!-- Zero (200 DMA) Tick at 50% -->
         <div class="absolute top-6 h-3 w-0.5 bg-amber-400/80" style="left: 50%"></div>
 
-        <!-- Live Marker -->
         <div id="gaugeMarker" class="absolute top-0 -translate-x-1/2 flex flex-col items-center transition-all duration-500" style="left: 50%">
           <span id="gaugeMarkerText" class="text-[11px] font-bold px-1.5 py-0.5 rounded bg-white text-slate-900 shadow">--</span>
           <div class="w-0.5 h-4 bg-white"></div>
         </div>
 
-        <!-- Labels -->
         <div class="relative mt-2 text-[11px] text-slate-400 font-mono">
           <span class="absolute left-0">-10%</span>
           <span class="absolute -translate-x-1/2 text-rose-400 font-semibold" style="left: 35%">-3% (BOXX)</span>
           <span class="absolute -translate-x-1/2 text-amber-400" style="left: 50%">0% (DMA)</span>
-          <span id="gaugeBuyBadge" class="absolute -translate-x-1/2 text-emerald-400 font-semibold" style="left: 70%">+4% (SPY)</span>
+          <span class="absolute -translate-x-1/2 text-emerald-400 font-semibold" style="left: 70%">+4% (SPY)</span>
           <span class="absolute right-0">+10%</span>
         </div>
       </div>
     </section>
 
-    <!-- Main Chart: Index vs 200 DMA + Bands -->
+    <!-- Main Chart: S&P 500 vs 200 DMA + Signal Bands + Optional Overlays -->
     <section class="card p-5">
-      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-4">
         <div>
-          <h2 id="priceChartTitle" class="text-base font-semibold text-white">S&amp;P 500 Index vs. 200 DMA &amp; Signal Bands</h2>
-          <p class="text-xs text-slate-400">Daily closing levels with +4% upper buy threshold and -3% lower sell threshold</p>
+          <h2 class="text-base font-semibold text-white">S&amp;P 500 Index vs. 200 DMA &amp; Signal Bands</h2>
+          <p class="text-xs text-slate-400">S&amp;P 500 200 DMA (+4% / -3% bands) with optional right-axis overlays for NASDAQ 100 and TQQQ</p>
         </div>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Mirror Index Toggle right on Chart -->
-          <div class="inline-flex rounded-md bg-slate-900 border border-slate-700 p-0.5">
-            <button data-strategy="spx" class="strategy-btn px-2.5 py-1 text-xs font-medium rounded transition bg-indigo-600 text-white">^GSPC</button>
-            <button data-strategy="ndx" class="strategy-btn px-2.5 py-1 text-xs font-medium rounded transition text-slate-300 hover:text-white">^NDX</button>
-          </div>
-          <!-- Date Range Buttons -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Overlay Toggles -->
+          <button id="togglePriceNdx" class="px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+            + NASDAQ 100 (^NDX)
+          </button>
+          <button id="togglePriceTqqq" class="px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+            + TQQQ
+          </button>
+
+          <span class="hidden sm:inline-block h-4 w-px bg-slate-700 mx-1"></span>
+
+          <!-- Timeframe Buttons -->
           <div class="flex gap-1.5" id="rangeButtons">
             <button data-days="126" class="range-btn px-2.5 py-1 text-xs font-medium rounded bg-slate-800 text-slate-300 hover:bg-slate-700">6M</button>
             <button data-days="252" class="range-btn px-2.5 py-1 text-xs font-medium rounded bg-indigo-600 text-white">1Y</button>
@@ -177,20 +165,26 @@
       </div>
     </section>
 
-    <!-- Equity Curve + Metrics -->
+    <!-- Equity Curve + Overlay Toggles -->
     <section class="card p-5">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-3">
         <div>
-          <h2 id="equityChartTitle" class="text-base font-semibold text-white">Strategy Growth of $10,000 (Since BOXX Inception)</h2>
-          <p id="btPeriodSubtitle" class="text-xs text-slate-400">Live total-return comparison using next-trading-day execution</p>
+          <h2 class="text-base font-semibold text-white">Strategy Growth of $10,000 (Since BOXX Inception)</h2>
+          <p id="btPeriodSubtitle" class="text-xs text-slate-400">Live total-return comparison using S&amp;P 500 200 DMA next-trading-day execution</p>
         </div>
-        <div class="flex flex-wrap items-center gap-4">
-          <button id="compareStratBtn" class="px-3 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
-            Overlay NASDAQ 100 (TQQQ) Strat43
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="toggleEqNdx" class="px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+            + NASDAQ 100 (^NDX)
           </button>
-          <div id="btStats" class="flex flex-wrap gap-4 text-xs"></div>
+          <button id="toggleEqTqqq" class="px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+            + TQQQ (Buy &amp; Hold)
+          </button>
+          <button id="toggleEqStratTqqq" class="px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+            + Strat43 (TQQQ/BOXX)
+          </button>
         </div>
       </div>
+      <div id="btStats" class="flex flex-wrap gap-x-5 gap-y-1 text-xs mb-4"></div>
       <div class="h-72 sm:h-80">
         <canvas id="equityChart"></canvas>
       </div>
@@ -199,7 +193,7 @@
     <!-- Signal Transition History Table -->
     <section class="card p-5">
       <h2 class="text-base font-semibold text-white mb-1">Signal Transition Log</h2>
-      <p id="transitionSubtitle" class="text-xs text-slate-400 mb-4">Historical regime switches triggered at S&amp;P 500 daily close (executed on the following trading day)</p>
+      <p class="text-xs text-slate-400 mb-4">Historical regime switches triggered at S&amp;P 500 daily close (executed on the following trading day)</p>
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-left">
           <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
@@ -207,7 +201,7 @@
               <th class="py-2.5 pr-4">Signal Close Date</th>
               <th class="py-2.5 pr-4">Execution Day</th>
               <th class="py-2.5 pr-4">Action</th>
-              <th id="tableIndexCol" class="py-2.5 pr-4 text-right">S&amp;P 500 Close</th>
+              <th class="py-2.5 pr-4 text-right">S&amp;P 500 Close</th>
               <th class="py-2.5 pr-4 text-right">200 DMA</th>
               <th class="py-2.5 pr-4 text-right">% vs 200 DMA</th>
               <th class="py-2.5 text-right">Status</th>
@@ -226,78 +220,153 @@
   <script>
     let priceChartInstance = null;
     let equityChartInstance = null;
-    let rootData = null;
-    let activeStrategy = "spx";
+    let globalData = null;
+
     let activeDays = 252;
-    let overlayOtherStrat = false;
+    let showPriceNdx = false;
+    let showPriceTqqq = false;
+    let showEqNdx = false;
+    let showEqTqqq = false;
+    let showEqStratTqqq = false;
 
     const fmtNum = (n, decimals = 2) =>
       Number(n).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     const fmtSignedPct = (n) => `${n >= 0 ? "+" : ""}${fmtNum(n)}%`;
     const colorClass = (n) => (n >= 0 ? "text-emerald-400" : "text-rose-400");
 
-    function updateStrategyButtons() {
-      document.querySelectorAll(".strategy-btn").forEach((btn) => {
-        const isActive = btn.dataset.strategy === activeStrategy;
-        btn.classList.toggle("bg-indigo-600", isActive);
-        btn.classList.toggle("text-white", isActive);
-        btn.classList.toggle("text-slate-300", !isActive);
-      });
+    function styleToggleBtn(el, active, activeClasses) {
+      el.className = active
+        ? `px-2.5 py-1 text-xs font-medium rounded border transition ${activeClasses}`
+        : "px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition";
     }
 
-    function renderPriceChart(strat, days) {
-      const ps = strat.price_series;
+    function renderPriceChart() {
+      const ps = globalData.price_series;
       const total = ps.dates.length;
-      const start = days > 0 && days < total ? total - days : 0;
+      const start = activeDays > 0 && activeDays < total ? total - activeDays : 0;
 
       const labels = ps.dates.slice(start);
-      const idxSeries = ps.index.slice(start);
-      const dma = ps.dma200.slice(start);
-      const buy = ps.buy_band.slice(start);
-      const sell = ps.sell_band.slice(start);
+      const datasets = [
+        {
+          label: "S&P 500 (^GSPC)",
+          data: ps.spx.slice(start),
+          yAxisID: "y",
+          borderColor: "#f8fafc",
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.1,
+        },
+        {
+          label: "S&P 500 200 DMA",
+          data: ps.dma200.slice(start),
+          yAxisID: "y",
+          borderColor: "#f59e0b",
+          borderWidth: 1.8,
+          pointRadius: 0,
+          tension: 0.1,
+        },
+        {
+          label: "+4% Buy Trigger",
+          data: ps.buy_band.slice(start),
+          yAxisID: "y",
+          borderColor: "#10b981",
+          borderWidth: 1.2,
+          borderDash: [5, 4],
+          pointRadius: 0,
+        },
+        {
+          label: "-3% Sell Trigger",
+          data: ps.sell_band.slice(start),
+          yAxisID: "y",
+          borderColor: "#f43f5e",
+          borderWidth: 1.2,
+          borderDash: [5, 4],
+          pointRadius: 0,
+        },
+      ];
+
+      if (showPriceNdx && ps.ndx) {
+        datasets.push({
+          label: "NASDAQ 100 (^NDX)",
+          data: ps.ndx.slice(start),
+          yAxisID: "yNdx",
+          borderColor: "#22d3ee",
+          borderWidth: 1.6,
+          pointRadius: 0,
+          tension: 0.1,
+        });
+      }
+
+      if (showPriceTqqq && ps.tqqq) {
+        datasets.push({
+          label: "TQQQ ($)",
+          data: ps.tqqq.slice(start),
+          yAxisID: "yTqqq",
+          borderColor: "#c084fc",
+          borderWidth: 1.6,
+          pointRadius: 0,
+          tension: 0.1,
+        });
+      }
 
       const ctx = document.getElementById("priceChart").getContext("2d");
       if (priceChartInstance) priceChartInstance.destroy();
 
       priceChartInstance = new Chart(ctx, {
         type: "line",
-        data: {
-          labels,
-          datasets: [
-            {
-              label: `${strat.meta.index_name} (${strat.meta.index_ticker})`,
-              data: idxSeries,
-              borderColor: "#f8fafc",
-              borderWidth: 2,
-              pointRadius: 0,
-              tension: 0.1,
-            },
-            { label: "200 DMA", data: dma, borderColor: "#f59e0b", borderWidth: 1.8, pointRadius: 0, tension: 0.1 },
-            { label: "+4% Buy Trigger", data: buy, borderColor: "#10b981", borderWidth: 1.2, borderDash: [5, 4], pointRadius: 0 },
-            { label: "-3% Sell Trigger", data: sell, borderColor: "#f43f5e", borderWidth: 1.2, borderDash: [5, 4], pointRadius: 0 },
-          ],
-        },
+        data: { labels, datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: {
             legend: { labels: { color: "#cbd5e1", usePointStyle: true, boxWidth: 8 } },
-            tooltip: { backgroundColor: "#0f172a", borderColor: "#334155", borderWidth: 1 },
+            tooltip: {
+              backgroundColor: "#0f172a",
+              borderColor: "#334155",
+              borderWidth: 1,
+              callbacks: {
+                label: (c) => {
+                  const val = c.parsed.y;
+                  if (c.dataset.yAxisID === "yTqqq") return `${c.dataset.label}: $${fmtNum(val)}`;
+                  return `${c.dataset.label}: ${fmtNum(val)}`;
+                },
+              },
+            },
           },
           scales: {
             x: { ticks: { color: "#94a3b8", maxTicksLimit: 10 }, grid: { color: "rgba(148,163,184,0.07)" } },
-            y: { ticks: { color: "#94a3b8", callback: (v) => fmtNum(v, 0) }, grid: { color: "rgba(148,163,184,0.07)" } },
+            y: {
+              type: "linear",
+              position: "left",
+              ticks: { color: "#94a3b8", callback: (v) => fmtNum(v, 0) },
+              grid: { color: "rgba(148,163,184,0.07)" },
+              title: { display: showPriceNdx || showPriceTqqq, text: "S&P 500", color: "#94a3b8", font: { size: 11 } },
+            },
+            yNdx: {
+              type: "linear",
+              position: "right",
+              display: showPriceNdx,
+              ticks: { color: "#22d3ee", callback: (v) => fmtNum(v, 0) },
+              grid: { drawOnChartArea: false },
+              title: { display: showPriceNdx, text: "^NDX", color: "#22d3ee", font: { size: 11 } },
+            },
+            yTqqq: {
+              type: "linear",
+              position: "right",
+              display: showPriceTqqq,
+              ticks: { color: "#c084fc", callback: (v) => `$${fmtNum(v, 0)}` },
+              grid: { drawOnChartArea: false },
+              title: { display: showPriceTqqq, text: "TQQQ", color: "#c084fc", font: { size: 11 } },
+            },
           },
         },
       });
     }
 
-    function renderEquityChart(strat) {
-      const perf = strat.performance;
-      const meta = strat.meta;
-      const otherKey = activeStrategy === "spx" ? "ndx" : "spx";
-      const otherStrat = rootData.strategies[otherKey];
+    function renderEquityChart() {
+      const perf = globalData.performance;
+      const meta = globalData.meta;
 
       const datasets = [
         {
@@ -324,20 +393,54 @@
         },
       ];
 
-      if (overlayOtherStrat && otherStrat) {
-        const otherMap = new Map(
-          otherStrat.performance.dates.map((d, i) => [d, otherStrat.performance.strat_equity[i]])
-        );
+      if (showEqNdx && perf.ndx_equity) {
         datasets.push({
-          label: `Strat43 (${otherStrat.meta.risk_on_etf}/${otherStrat.meta.risk_off_etf})`,
-          data: perf.dates.map((d) => otherMap.get(d) ?? null),
-          borderColor: "#f59e0b",
-          borderWidth: 1.8,
-          borderDash: [6, 3],
+          label: "Buy & Hold NASDAQ 100 (^NDX)",
+          data: perf.ndx_equity,
+          borderColor: "#22d3ee",
+          borderWidth: 1.6,
           pointRadius: 0,
-          spanGaps: true,
         });
       }
+
+      if (showEqTqqq && perf.tqqq_equity) {
+        datasets.push({
+          label: "Buy & Hold TQQQ",
+          data: perf.tqqq_equity,
+          borderColor: "#c084fc",
+          borderWidth: 1.6,
+          pointRadius: 0,
+        });
+      }
+
+      if (showEqStratTqqq && perf.strat_tqqq_equity) {
+        datasets.push({
+          label: "Strat43 (TQQQ/BOXX via SPX 200 DMA)",
+          data: perf.strat_tqqq_equity,
+          borderColor: "#f59e0b",
+          borderWidth: 2,
+          borderDash: [6, 3],
+          pointRadius: 0,
+        });
+      }
+
+      // Render dynamic stats bar
+      let statsHtml = `
+        <span class="text-slate-300">Strat43 CAGR: <strong class="text-emerald-400">${fmtSignedPct(perf.strat_cagr_pct)}</strong></span>
+        <span class="text-slate-300">${meta.risk_on_etf} CAGR: <strong class="text-indigo-400">${fmtSignedPct(perf.etf_cagr_pct)}</strong></span>
+        <span class="text-slate-300">Strat43 Max DD: <strong class="text-amber-300">${fmtNum(perf.strat_max_dd_pct)}%</strong></span>
+        <span class="text-slate-300">${meta.risk_on_etf} Max DD: <strong class="text-rose-400">${fmtNum(perf.etf_max_dd_pct)}%</strong></span>
+      `;
+      if (showEqNdx && perf.ndx_total_return_pct != null) {
+        statsHtml += `<span class="text-slate-300">^NDX: <strong class="text-cyan-400">${fmtSignedPct(perf.ndx_total_return_pct)}</strong> (DD ${fmtNum(perf.ndx_max_dd_pct)}%)</span>`;
+      }
+      if (showEqTqqq && perf.tqqq_total_return_pct != null) {
+        statsHtml += `<span class="text-slate-300">TQQQ: <strong class="text-purple-400">${fmtSignedPct(perf.tqqq_total_return_pct)}</strong> (DD ${fmtNum(perf.tqqq_max_dd_pct)}%)</span>`;
+      }
+      if (showEqStratTqqq && perf.strat_tqqq_total_return_pct != null) {
+        statsHtml += `<span class="text-slate-300">Strat43 TQQQ: <strong class="text-amber-400">${fmtSignedPct(perf.strat_tqqq_total_return_pct)}</strong> (DD ${fmtNum(perf.strat_tqqq_max_dd_pct)}%)</span>`;
+      }
+      document.getElementById("btStats").innerHTML = statsHtml;
 
       const ctx = document.getElementById("equityChart").getContext("2d");
       if (equityChartInstance) equityChartInstance.destroy();
@@ -366,187 +469,159 @@
       });
     }
 
-    function renderStrategy() {
-      const strat = rootData.strategies[activeStrategy];
-      const { meta, current, performance, transitions } = strat;
-      const otherKey = activeStrategy === "spx" ? "ndx" : "spx";
-      const otherLabel = rootData.strategies[otherKey].meta.label;
-
-      updateStrategyButtons();
-
-      // Header metadata
-      document.getElementById("ruleIndexName").textContent = meta.index_name;
-      document.getElementById("ruleIndexTicker").textContent = meta.index_ticker;
-      document.getElementById("ruleRiskOn").textContent = meta.risk_on_etf;
-      document.getElementById("ruleRiskOff").textContent = meta.risk_off_etf;
-      document.getElementById("latestBarDate").textContent = meta.latest_bar_date;
-      document.getElementById("lastUpdated").textContent = rootData.meta.updated_ny;
-
-      const badge = document.getElementById("marketStatusBadge");
-      badge.textContent = meta.market_status;
-      badge.className = meta.is_intraday
-        ? "text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40"
-        : "text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
-
-      // Signal Banner
-      const banner = document.getElementById("signalBanner");
-      const eyebrow = document.getElementById("signalEyebrow");
-      const headline = document.getElementById("signalHeadline");
-      const subtext = document.getElementById("signalSubtext");
-
-      document.getElementById("heldTodayVal").textContent = current.held_today;
-      document.getElementById("heldTodayVal").className =
-        `text-xl font-bold mt-0.5 ${current.held_today === meta.risk_on_etf ? "text-emerald-400" : "text-sky-400"}`;
-
-      document.getElementById("targetNextVal").textContent = current.target_next_day;
-      document.getElementById("targetNextVal").className =
-        `text-xl font-bold mt-0.5 ${current.target_next_day === meta.risk_on_etf ? "text-emerald-400" : "text-sky-400"}`;
-
-      document.getElementById("nextDayLabel").textContent = meta.is_intraday
-        ? "Projected Next Day"
-        : "Confirmed Next Day";
-
-      if (current.switch_triggered) {
-        banner.style.borderColor = "#f59e0b";
-        banner.style.background = "linear-gradient(135deg, rgba(245,158,11,0.16), #111827 65%)";
-        eyebrow.textContent = meta.is_intraday
-          ? "INTRADAY SIGNAL ALERT (PENDING 4:00 PM ET CLOSE)"
-          : "ACTION REQUIRED ON NEXT TRADING DAY";
-        eyebrow.className = "text-xs font-bold uppercase tracking-wider text-amber-400";
-        headline.textContent = `SWITCH: SELL ${current.held_today} → BUY ${current.target_next_day}`;
-        subtext.textContent = `${meta.index_name} is ${fmtSignedPct(current.pct_vs_dma)} vs 200 DMA (${fmtNum(current.dma200)}), crossing the ${
-          current.target_next_day === meta.risk_on_etf ? "+4%" : "-3%"
-        } trigger.`;
-      } else if (current.target_next_day === meta.risk_on_etf) {
-        banner.style.borderColor = "#059669";
-        banner.style.background = "linear-gradient(135deg, rgba(16,185,129,0.12), #111827 65%)";
-        eyebrow.textContent = "RISK-ON REGIME — NO TRADE NEEDED";
-        eyebrow.className = "text-xs font-bold uppercase tracking-wider text-emerald-400";
-        headline.textContent = `HOLD ${meta.risk_on_etf}`;
-        subtext.textContent = `${meta.index_name} (${fmtNum(current.index_price)}) remains ${fmtNum(current.distance_pts)} pts (+${fmtNum(current.distance_pct)}%) above the -3% sell trigger (${fmtNum(current.sell_level)}).`;
-      } else {
-        banner.style.borderColor = "#0284c7";
-        banner.style.background = "linear-gradient(135deg, rgba(56,189,248,0.12), #111827 65%)";
-        eyebrow.textContent = "RISK-OFF / DEFENSIVE REGIME — NO TRADE NEEDED";
-        eyebrow.className = "text-xs font-bold uppercase tracking-wider text-sky-400";
-        headline.textContent = `HOLD ${meta.risk_off_etf}`;
-        subtext.textContent = `${meta.index_name} (${fmtNum(current.index_price)}) needs +${fmtNum(current.distance_pts)} pts (+${fmtNum(current.distance_pct)}%) to reach the +4% buy trigger (${fmtNum(current.buy_level)}).`;
-      }
-
-      // KPI Cards
-      document.getElementById("kpiIndexLabel").textContent = `${meta.index_name} (${meta.index_ticker})`;
-      document.getElementById("indexPrice").textContent = fmtNum(current.index_price);
-      document.getElementById("indexChg").textContent = `${fmtSignedPct(current.index_chg_pct)} today`;
-      document.getElementById("indexChg").className = `text-xs font-medium mt-1 ${colorClass(current.index_chg_pct)}`;
-
-      document.getElementById("dmaVal").textContent = fmtNum(current.dma200);
-      document.getElementById("pctVsDma").textContent = `${fmtSignedPct(current.pct_vs_dma)} from 200 DMA`;
-      document.getElementById("pctVsDma").className = `text-xs font-medium mt-1 ${colorClass(current.pct_vs_dma)}`;
-
-      document.getElementById("triggerLabel").textContent = current.next_trigger_type;
-      document.getElementById("triggerPrice").textContent = fmtNum(current.next_trigger_price);
-      document.getElementById("triggerDist").textContent = `${fmtNum(Math.abs(current.distance_pts))} pts (${fmtNum(Math.abs(current.distance_pct))}%) away`;
-
-      document.getElementById("etfTickerLabel").textContent = meta.risk_on_etf;
-      document.getElementById("etfPrice").textContent = `$${fmtNum(current.etf_price)}`;
-      document.getElementById("etfChg").textContent = fmtSignedPct(current.etf_chg_pct);
-      document.getElementById("etfChg").className = `text-xs ${colorClass(current.etf_chg_pct)}`;
-
-      document.getElementById("boxxTickerLabel").textContent = meta.risk_off_etf;
-      document.getElementById("boxxPrice").textContent = `$${fmtNum(current.boxx_price)}`;
-      document.getElementById("boxxChg").textContent = fmtSignedPct(current.boxx_chg_pct);
-      document.getElementById("boxxChg").className = `text-xs ${colorClass(current.boxx_chg_pct)}`;
-
-      document.getElementById("stratCompareLabel").textContent = `Strat43 vs ${meta.risk_on_etf} (Since BOXX)`;
-      document.getElementById("stratReturn").textContent = fmtSignedPct(performance.strat_total_return_pct);
-      document.getElementById("etfReturnSub").textContent = `${meta.risk_on_etf}: ${fmtSignedPct(performance.etf_total_return_pct)} | Max DD: ${fmtNum(performance.strat_max_dd_pct)}% vs ${fmtNum(performance.etf_max_dd_pct)}%`;
-
-      // Buffer Gauge
-      document.getElementById("gaugeSellLvl").textContent = fmtNum(current.sell_level);
-      document.getElementById("gaugeDmaLvl").textContent = fmtNum(current.dma200);
-      document.getElementById("gaugeBuyLvl").textContent = fmtNum(current.buy_level);
-      document.getElementById("gaugeBuyBadge").textContent = `+4% (${meta.risk_on_etf})`;
-
-      const clamped = Math.max(-10, Math.min(10, current.pct_vs_dma));
-      const markerPct = ((clamped + 10) / 20) * 100;
-      document.getElementById("gaugeMarker").style.left = `${markerPct}%`;
-      document.getElementById("gaugeMarkerText").textContent = fmtSignedPct(current.pct_vs_dma);
-
-      // Chart Titles & Compare Button
-      document.getElementById("priceChartTitle").textContent = `${meta.index_name} Index vs. 200 DMA & Signal Bands`;
-      document.getElementById("equityChartTitle").textContent = `${meta.risk_on_etf} / ${meta.risk_off_etf} Growth of $10,000 (Since BOXX Inception)`;
-      document.getElementById("btPeriodSubtitle").textContent =
-        `Period: ${performance.start_date} to ${performance.end_date} (total return, next-trading-day execution)`;
-
-      const compareBtn = document.getElementById("compareStratBtn");
-      compareBtn.textContent = overlayOtherStrat
-        ? `Hide ${otherLabel} Strat43`
-        : `Overlay ${otherLabel} Strat43`;
-      compareBtn.className = overlayOtherStrat
-        ? "px-3 py-1 text-xs font-medium rounded border border-amber-500/50 bg-amber-500/20 text-amber-300 transition"
-        : "px-3 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition";
-
-      document.getElementById("btStats").innerHTML = `
-        <span class="text-slate-300">Strat43 CAGR: <strong class="text-emerald-400">${fmtSignedPct(performance.strat_cagr_pct)}</strong></span>
-        <span class="text-slate-300">${meta.risk_on_etf} CAGR: <strong class="text-indigo-400">${fmtSignedPct(performance.etf_cagr_pct)}</strong></span>
-        <span class="text-slate-300">Strat43 Max DD: <strong class="text-amber-300">${fmtNum(performance.strat_max_dd_pct)}%</strong></span>
-        <span class="text-slate-300">${meta.risk_on_etf} Max DD: <strong class="text-rose-400">${fmtNum(performance.etf_max_dd_pct)}%</strong></span>
-      `;
-
-      // Charts
-      renderPriceChart(strat, activeDays);
-      renderEquityChart(strat);
-
-      // Transitions Table
-      document.getElementById("transitionSubtitle").textContent =
-        `Historical regime switches triggered at ${meta.index_name} daily close (executed on the following trading day)`;
-      document.getElementById("tableIndexCol").textContent = `${meta.index_name} Close`;
-
-      const tbody = document.getElementById("transitionsBody");
-      if (!transitions.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-slate-400">No signal switches occurred in the loaded history window.</td></tr>`;
-      } else {
-        tbody.innerHTML = transitions.map((t) => `
-          <tr class="hover:bg-slate-800/40">
-            <td class="py-2.5 pr-4 font-mono text-slate-200">${t.signal_date}</td>
-            <td class="py-2.5 pr-4 font-mono text-slate-300">${t.execution_date}</td>
-            <td class="py-2.5 pr-4 font-semibold ${t.to_asset === meta.risk_on_etf ? "text-emerald-400" : "text-sky-400"}">${t.action}</td>
-            <td class="py-2.5 pr-4 text-right font-mono">${fmtNum(t.index_close)}</td>
-            <td class="py-2.5 pr-4 text-right font-mono text-slate-300">${fmtNum(t.dma200)}</td>
-            <td class="py-2.5 pr-4 text-right font-mono ${colorClass(t.pct_vs_dma)}">${fmtSignedPct(t.pct_vs_dma)}</td>
-            <td class="py-2.5 text-right">
-              <span class="text-xs px-2 py-0.5 rounded-full ${t.status === "Confirmed" ? "bg-slate-800 text-slate-300" : "bg-amber-500/20 text-amber-300"}">${t.status}</span>
-            </td>
-          </tr>
-        `).join("");
-      }
-    }
-
     async function loadDashboard() {
       try {
         const res = await fetch(`./data/strat43.json?t=${Date.now()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (!data.strategies) {
-          throw new Error("Old data format detected—wait for GitHub Actions to finish updating strat43.json.");
+        if (!data.current || !data.price_series) {
+          throw new Error("Waiting for updated strat43.json from GitHub Actions.");
         }
-        rootData = data;
-        renderStrategy();
+        globalData = data;
+
+        const { meta, current, performance, transitions } = data;
+
+        // Header metadata
+        document.getElementById("ruleRiskOn").textContent = meta.risk_on_etf;
+        document.getElementById("ruleRiskOff").textContent = meta.risk_off_etf;
+        document.getElementById("latestBarDate").textContent = meta.latest_bar_date;
+        document.getElementById("lastUpdated").textContent = meta.updated_ny;
+
+        const badge = document.getElementById("marketStatusBadge");
+        badge.textContent = meta.market_status;
+        badge.className = meta.is_intraday
+          ? "text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40"
+          : "text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+
+        // Signal Banner
+        const banner = document.getElementById("signalBanner");
+        const eyebrow = document.getElementById("signalEyebrow");
+        const headline = document.getElementById("signalHeadline");
+        const subtext = document.getElementById("signalSubtext");
+
+        document.getElementById("heldTodayVal").textContent = current.held_today;
+        document.getElementById("heldTodayVal").className =
+          `text-xl font-bold mt-0.5 ${current.held_today === meta.risk_on_etf ? "text-emerald-400" : "text-sky-400"}`;
+
+        document.getElementById("targetNextVal").textContent = current.target_next_day;
+        document.getElementById("targetNextVal").className =
+          `text-xl font-bold mt-0.5 ${current.target_next_day === meta.risk_on_etf ? "text-emerald-400" : "text-sky-400"}`;
+
+        document.getElementById("nextDayLabel").textContent = meta.is_intraday
+          ? "Projected Next Day"
+          : "Confirmed Next Day";
+
+        if (current.switch_triggered) {
+          banner.style.borderColor = "#f59e0b";
+          banner.style.background = "linear-gradient(135deg, rgba(245,158,11,0.16), #111827 65%)";
+          eyebrow.textContent = meta.is_intraday
+            ? "INTRADAY SIGNAL ALERT (PENDING 4:00 PM ET CLOSE)"
+            : "ACTION REQUIRED ON NEXT TRADING DAY";
+          eyebrow.className = "text-xs font-bold uppercase tracking-wider text-amber-400";
+          headline.textContent = `SWITCH: SELL ${current.held_today} → BUY ${current.target_next_day}`;
+          subtext.textContent = `S&P 500 is ${fmtSignedPct(current.pct_vs_dma)} vs 200 DMA (${fmtNum(current.dma200)}), crossing the ${
+            current.target_next_day === meta.risk_on_etf ? "+4%" : "-3%"
+          } trigger.`;
+        } else if (current.target_next_day === meta.risk_on_etf) {
+          banner.style.borderColor = "#059669";
+          banner.style.background = "linear-gradient(135deg, rgba(16,185,129,0.12), #111827 65%)";
+          eyebrow.textContent = "RISK-ON REGIME — NO TRADE NEEDED";
+          eyebrow.className = "text-xs font-bold uppercase tracking-wider text-emerald-400";
+          headline.textContent = `HOLD ${meta.risk_on_etf}`;
+          subtext.textContent = `S&P 500 (${fmtNum(current.spx_price)}) remains ${fmtNum(current.distance_pts)} pts (+${fmtNum(current.distance_pct)}%) above the -3% sell trigger (${fmtNum(current.sell_level)}).`;
+        } else {
+          banner.style.borderColor = "#0284c7";
+          banner.style.background = "linear-gradient(135deg, rgba(56,189,248,0.12), #111827 65%)";
+          eyebrow.textContent = "RISK-OFF / DEFENSIVE REGIME — NO TRADE NEEDED";
+          eyebrow.className = "text-xs font-bold uppercase tracking-wider text-sky-400";
+          headline.textContent = `HOLD ${meta.risk_off_etf}`;
+          subtext.textContent = `S&P 500 (${fmtNum(current.spx_price)}) needs +${fmtNum(current.distance_pts)} pts (+${fmtNum(current.distance_pct)}%) to reach the +4% buy trigger (${fmtNum(current.buy_level)}).`;
+        }
+
+        // KPI Cards
+        document.getElementById("spxPrice").textContent = fmtNum(current.spx_price);
+        document.getElementById("spxChg").textContent = `${fmtSignedPct(current.spx_chg_pct)} today`;
+        document.getElementById("spxChg").className = `text-xs font-medium mt-1 ${colorClass(current.spx_chg_pct)}`;
+
+        document.getElementById("dmaVal").textContent = fmtNum(current.dma200);
+        document.getElementById("pctVsDma").textContent = `${fmtSignedPct(current.pct_vs_dma)} from 200 DMA`;
+        document.getElementById("pctVsDma").className = `text-xs font-medium mt-1 ${colorClass(current.pct_vs_dma)}`;
+
+        document.getElementById("triggerLabel").textContent = current.next_trigger_type;
+        document.getElementById("triggerPrice").textContent = fmtNum(current.next_trigger_price);
+        document.getElementById("triggerDist").textContent = `${fmtNum(Math.abs(current.distance_pts))} pts (${fmtNum(Math.abs(current.distance_pct))}%) away`;
+
+        document.getElementById("etfTickerLabel").textContent = meta.risk_on_etf;
+        document.getElementById("etfPrice").textContent = `$${fmtNum(current.etf_price)}`;
+        document.getElementById("etfChg").textContent = fmtSignedPct(current.etf_chg_pct);
+        document.getElementById("etfChg").className = `text-xs ${colorClass(current.etf_chg_pct)}`;
+
+        document.getElementById("boxxTickerLabel").textContent = meta.risk_off_etf;
+        document.getElementById("boxxPrice").textContent = `$${fmtNum(current.boxx_price)}`;
+        document.getElementById("boxxChg").textContent = fmtSignedPct(current.boxx_chg_pct);
+        document.getElementById("boxxChg").className = `text-xs ${colorClass(current.boxx_chg_pct)}`;
+
+        document.getElementById("stratReturn").textContent = fmtSignedPct(performance.strat_total_return_pct);
+        document.getElementById("spyReturnSub").textContent = `${meta.risk_on_etf}: ${fmtSignedPct(performance.etf_total_return_pct)} | Max DD: ${fmtNum(performance.strat_max_dd_pct)}% vs ${fmtNum(performance.etf_max_dd_pct)}%`;
+
+        // Buffer Gauge
+        document.getElementById("gaugeSellLvl").textContent = fmtNum(current.sell_level);
+        document.getElementById("gaugeDmaLvl").textContent = fmtNum(current.dma200);
+        document.getElementById("gaugeBuyLvl").textContent = fmtNum(current.buy_level);
+
+        const clamped = Math.max(-10, Math.min(10, current.pct_vs_dma));
+        const markerPct = ((clamped + 10) / 20) * 100;
+        document.getElementById("gaugeMarker").style.left = `${markerPct}%`;
+        document.getElementById("gaugeMarkerText").textContent = fmtSignedPct(current.pct_vs_dma);
+
+        // Subtitle & Charts
+        document.getElementById("btPeriodSubtitle").textContent =
+          `Period: ${performance.start_date} to ${performance.end_date} (total return, S&P 500 200 DMA next-trading-day execution)`;
+
+        renderPriceChart();
+        renderEquityChart();
+
+        // Signal Transitions Table
+        const tbody = document.getElementById("transitionsBody");
+        if (!transitions.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="py-4 text-center text-slate-400">No signal switches occurred in the loaded history window.</td></tr>`;
+        } else {
+          tbody.innerHTML = transitions.map((t) => `
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-2.5 pr-4 font-mono text-slate-200">${t.signal_date}</td>
+              <td class="py-2.5 pr-4 font-mono text-slate-300">${t.execution_date}</td>
+              <td class="py-2.5 pr-4 font-semibold ${t.to_asset === meta.risk_on_etf ? "text-emerald-400" : "text-sky-400"}">${t.action}</td>
+              <td class="py-2.5 pr-4 text-right font-mono">${fmtNum(t.spx_close)}</td>
+              <td class="py-2.5 pr-4 text-right font-mono text-slate-300">${fmtNum(t.dma200)}</td>
+              <td class="py-2.5 pr-4 text-right font-mono ${colorClass(t.pct_vs_dma)}">${fmtSignedPct(t.pct_vs_dma)}</td>
+              <td class="py-2.5 text-right">
+                <span class="text-xs px-2 py-0.5 rounded-full ${t.status === "Confirmed" ? "bg-slate-800 text-slate-300" : "bg-amber-500/20 text-amber-300"}">${t.status}</span>
+              </td>
+            </tr>
+          `).join("");
+        }
       } catch (err) {
         document.getElementById("signalHeadline").textContent = "Data Not Yet Generated";
         document.getElementById("signalSubtext").textContent = `Could not load ./data/strat43.json (${err.message}).`;
       }
     }
 
-    // Strategy Toggle Listeners (Header + Chart Bar)
-    document.querySelectorAll(".strategy-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeStrategy = btn.dataset.strategy;
-        if (rootData) renderStrategy();
-      });
+    // Price Chart Overlay Toggles
+    const btnPriceNdx = document.getElementById("togglePriceNdx");
+    btnPriceNdx.addEventListener("click", () => {
+      showPriceNdx = !showPriceNdx;
+      styleToggleBtn(btnPriceNdx, showPriceNdx, "border-cyan-500/60 bg-cyan-500/20 text-cyan-300");
+      if (globalData) renderPriceChart();
     });
 
-    // Range Toggle Buttons
+    const btnPriceTqqq = document.getElementById("togglePriceTqqq");
+    btnPriceTqqq.addEventListener("click", () => {
+      showPriceTqqq = !showPriceTqqq;
+      styleToggleBtn(btnPriceTqqq, showPriceTqqq, "border-purple-500/60 bg-purple-500/20 text-purple-300");
+      if (globalData) renderPriceChart();
+    });
+
+    // Range Buttons
     document.querySelectorAll(".range-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         activeDays = Number(btn.dataset.days);
@@ -554,14 +629,30 @@
           b.className = "range-btn px-2.5 py-1 text-xs font-medium rounded bg-slate-800 text-slate-300 hover:bg-slate-700";
         });
         btn.className = "range-btn px-2.5 py-1 text-xs font-medium rounded bg-indigo-600 text-white";
-        if (rootData) renderPriceChart(rootData.strategies[activeStrategy], activeDays);
+        if (globalData) renderPriceChart();
       });
     });
 
-    // Overlay Both Strat43 Curves Toggle
-    document.getElementById("compareStratBtn").addEventListener("click", () => {
-      overlayOtherStrat = !overlayOtherStrat;
-      if (rootData) renderStrategy();
+    // Equity Chart Overlay Toggles
+    const btnEqNdx = document.getElementById("toggleEqNdx");
+    btnEqNdx.addEventListener("click", () => {
+      showEqNdx = !showEqNdx;
+      styleToggleBtn(btnEqNdx, showEqNdx, "border-cyan-500/60 bg-cyan-500/20 text-cyan-300");
+      if (globalData) renderEquityChart();
+    });
+
+    const btnEqTqqq = document.getElementById("toggleEqTqqq");
+    btnEqTqqq.addEventListener("click", () => {
+      showEqTqqq = !showEqTqqq;
+      styleToggleBtn(btnEqTqqq, showEqTqqq, "border-purple-500/60 bg-purple-500/20 text-purple-300");
+      if (globalData) renderEquityChart();
+    });
+
+    const btnEqStratTqqq = document.getElementById("toggleEqStratTqqq");
+    btnEqStratTqqq.addEventListener("click", () => {
+      showEqStratTqqq = !showEqStratTqqq;
+      styleToggleBtn(btnEqStratTqqq, showEqStratTqqq, "border-amber-500/60 bg-amber-500/20 text-amber-300");
+      if (globalData) renderEquityChart();
     });
 
     loadDashboard();
