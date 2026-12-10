@@ -1,7 +1,10 @@
 import json
+import math
+import random
 import time
 from datetime import datetime, time as dt_time
 from pathlib import Path
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -11,79 +14,147 @@ import yfinance as yf
 SIGNAL_TICKER = "SPY"
 RISK_ON_ETF = "SPY"
 RISK_OFF_ETF = "BOXX"
-LOOKBACK_PERIOD = "5y"  # Provides >1 year of SPY history prior to BOXX inception (Dec 2022) for 200 DMA warmup
+START_DATE = "2021-01-01"  # Guarantees >1 year of SPY warmup prior to BOXX inception (Dec 2022)
 
-BUY_THRESHOLD = 0.04    # +4% above 200 DMA -> switch to Risk-On (SPY)
-SELL_THRESHOLD = -0.03  # -3% below 200 DMA -> switch to Risk-Off (BOXX)
+BUY_THRESHOLD = 0.04   # +4% above 200 DMA -> switch to Risk-On (SPY)
+SELL_THRESHOLD = -0.03 # -3% below 200 DMA -> switch to Risk-Off (BOXX)
+
+NY_TZ = ZoneInfo("America/New_York")
 
 
-def download_series(ticker: str, auto_adjust: bool, retries: int = 3) -> pd.DataFrame:
-    last_err = None
+def normalize_index(df: pd.DataFrame) -> pd.DataFrame:
+    idx = pd.to_datetime(df.index)
+    if idx.tz is not None:
+        idx = idx.tz_convert(NY_TZ).tz_localize(None)
+    df = df.copy()
+    df.index = idx.normalize()
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+def download_ticker(ticker: str, retries: int = 4) -> pd.DataFrame:
+    """
+    Download daily Close (unadjusted for dividends) and Adj Close (total return)
+    in a single request with exponential backoff + jitter.
+    """
+    last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
         try:
             df = yf.download(
                 ticker,
-                period=LOOKBACK_PERIOD,
+                start=START_DATE,
                 interval="1d",
-                auto_adjust=auto_adjust,
+                auto_adjust=False,
+                actions=False,
                 multi_level_index=False,
                 progress=False,
+                threads=False,
             )
-            if not df.empty:
+            if df is not None and not df.empty:
                 if isinstance(df.columns, pd.MultiIndex):
                     df.columns = df.columns.get_level_values(0)
-                df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
-                df = df[~df.index.duplicated(keep="last")].sort_index()
-                return df[["Close"]].dropna()
+                df = normalize_index(df)
+
+                if "Close" not in df.columns:
+                    raise ValueError(f"Missing 'Close' column for {ticker}")
+
+                out = pd.DataFrame(index=df.index)
+                out["raw"] = pd.to_numeric(df["Close"], errors="coerce")
+                if "Adj Close" in df.columns:
+                    out["adj"] = pd.to_numeric(df["Adj Close"], errors="coerce")
+                else:
+                    out["adj"] = out["raw"]
+
+                out = out.dropna(subset=["raw"])
+                out["adj"] = out["adj"].fillna(out["raw"])
+                if not out.empty:
+                    return out
         except Exception as exc:
             last_err = exc
+
         if attempt < retries:
-            time.sleep(attempt * 3)
+            sleep_s = (attempt * 2.5) + random.uniform(0.5, 2.0)
+            time.sleep(sleep_s)
+
     raise RuntimeError(f"Failed to download data for {ticker}: {last_err}")
+
+
+def safe_download_optional(ticker: str) -> Optional[pd.DataFrame]:
+    try:
+        return download_ticker(ticker, retries=3)
+    except Exception as exc:
+        print(f"Warning: optional overlay {ticker} unavailable ({exc}); continuing without it.")
+        return None
+
+
+def safe_float(val: object, default: float = 0.0) -> float:
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def safe_round(val: object, decimals: int = 2) -> Optional[float]:
+    try:
+        f = float(val)
+        return round(f, decimals) if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
 
 
 def calc_max_drawdown_pct(equity: pd.Series) -> float:
     running_max = equity.cummax()
     dd = (equity / running_max) - 1.0
-    return round(float(dd.min() * 100.0), 2)
+    return round(safe_float(dd.min() * 100.0), 2)
 
 
 def calc_cagr_pct(equity: pd.Series) -> float:
     days = (equity.index[-1] - equity.index[0]).days
-    if days <= 0:
+    start_val = safe_float(equity.iloc[0])
+    end_val = safe_float(equity.iloc[-1])
+    if days <= 0 or start_val <= 0 or end_val <= 0:
         return 0.0
-    total_mult = float(equity.iloc[-1] / equity.iloc[0])
+    total_mult = end_val / start_val
     return round(((total_mult ** (365.25 / days)) - 1.0) * 100.0, 2)
 
 
 def series_to_clean_list(series: pd.Series, decimals: int = 2) -> list:
-    return [None if pd.isna(v) else round(float(v), decimals) for v in series]
+    return [safe_round(v, decimals) for v in series]
 
 
 def main() -> None:
-    # Unadjusted prices for real-world chart levels & 200 DMA signal triggers
-    spy_raw = download_series(SIGNAL_TICKER, auto_adjust=False)["Close"].rename("spy_raw")
-    boxx_raw = download_series(RISK_OFF_ETF, auto_adjust=False)["Close"].rename("boxx_raw")
+    # Required core tickers
+    spy_df = download_ticker(SIGNAL_TICKER)
+    time.sleep(0.8)
+    boxx_df = download_ticker(RISK_OFF_ETF)
+    time.sleep(0.8)
 
-    # Dividend/distribution-adjusted prices for accurate total-return backtesting
-    spy_adj = download_series(RISK_ON_ETF, auto_adjust=True)["Close"].rename("spy_adj")
-    boxx_adj = download_series(RISK_OFF_ETF, auto_adjust=True)["Close"].rename("boxx_adj")
-    ndx_adj = download_series("^NDX", auto_adjust=True)["Close"].rename("ndx_adj")
-    tqqq_adj = download_series("TQQQ", auto_adjust=True)["Close"].rename("tqqq_adj")
+    # Optional overlay tickers (gracefully degrade if Yahoo hiccups)
+    ndx_df = safe_download_optional("^NDX")
+    time.sleep(0.8)
+    tqqq_df = safe_download_optional("TQQQ")
 
     # Build master frame on SPY trading calendar
-    df = pd.DataFrame(index=spy_raw.index)
-    df["spy_raw"] = spy_raw
+    df = pd.DataFrame(index=spy_df.index)
+    df["spy_raw"] = spy_df["raw"]
+    df["spy_adj"] = spy_df["adj"]
     df["dma200"] = df["spy_raw"].rolling(window=200, min_periods=200).mean()
     df["buy_band"] = df["dma200"] * (1.0 + BUY_THRESHOLD)
     df["sell_band"] = df["dma200"] * (1.0 + SELL_THRESHOLD)
     df["pct_vs_dma"] = (df["spy_raw"] / df["dma200"]) - 1.0
 
-    df["boxx_raw"] = boxx_raw.reindex(df.index).ffill()
-    df["spy_adj"] = spy_adj.reindex(df.index).ffill()
-    df["boxx_adj"] = boxx_adj.reindex(df.index)
-    df["ndx_adj"] = ndx_adj.reindex(df.index).ffill()
-    df["tqqq_adj"] = tqqq_adj.reindex(df.index).ffill()
+    # Align BOXX and forward-fill only after its first valid trading date
+    first_boxx_date = boxx_df.index.min()
+    df["boxx_raw"] = boxx_df["raw"].reindex(df.index)
+    df["boxx_adj"] = boxx_df["adj"].reindex(df.index)
+    after_boxx = df.index >= first_boxx_date
+    df.loc[after_boxx, "boxx_raw"] = df.loc[after_boxx, "boxx_raw"].ffill()
+    df.loc[after_boxx, "boxx_adj"] = df.loc[after_boxx, "boxx_adj"].ffill()
+
+    if ndx_df is not None:
+        df["ndx_adj"] = ndx_df["adj"].reindex(df.index).ffill()
+    if tqqq_df is not None:
+        df["tqqq_adj"] = tqqq_df["adj"].reindex(df.index).ffill()
 
     # Keep rows once 200 DMA is valid
     valid = df.dropna(subset=["dma200"]).copy()
@@ -104,12 +175,11 @@ def main() -> None:
         regimes_at_close.append(current_regime)
 
     valid["regime_at_close"] = regimes_at_close
-    # Position held during day t is determined by day t-1's close signal
     valid["held_today"] = valid["regime_at_close"].shift(1).fillna(valid["regime_at_close"])
 
     # Market session status in New York time
-    ny_tz = ZoneInfo("America/New_York")
-    now_ny = datetime.now(ny_tz)
+    now_ny = datetime.now(NY_TZ)
+    now_utc = datetime.now(ZoneInfo("UTC"))
     latest_ts = valid.index[-1]
     latest_date_str = latest_ts.strftime("%Y-%m-%d")
     today_ny_str = now_ny.strftime("%Y-%m-%d")
@@ -128,12 +198,13 @@ def main() -> None:
     latest = valid.iloc[-1]
     prev = valid.iloc[-2]
 
-    signal_price = float(latest["spy_raw"])
-    signal_chg_pct = ((signal_price / float(prev["spy_raw"])) - 1.0) * 100.0
-    dma200_val = float(latest["dma200"])
-    pct_vs_dma_val = float(latest["pct_vs_dma"]) * 100.0
-    buy_lvl = float(latest["buy_band"])
-    sell_lvl = float(latest["sell_band"])
+    signal_price = safe_float(latest["spy_raw"])
+    prev_signal_price = safe_float(prev["spy_raw"], signal_price)
+    signal_chg_pct = ((signal_price / prev_signal_price) - 1.0) * 100.0 if prev_signal_price > 0 else 0.0
+    dma200_val = safe_float(latest["dma200"])
+    pct_vs_dma_val = safe_float(latest["pct_vs_dma"]) * 100.0
+    buy_lvl = safe_float(latest["buy_band"])
+    sell_lvl = safe_float(latest["sell_band"])
 
     held_today = str(latest["held_today"])
     target_next_day = str(latest["regime_at_close"])
@@ -143,35 +214,43 @@ def main() -> None:
         next_trigger_type = "Sell Trigger (-3%)"
         next_trigger_price = sell_lvl
         distance_pts = signal_price - sell_lvl
-        distance_pct = ((signal_price / sell_lvl) - 1.0) * 100.0
+        distance_pct = ((signal_price / sell_lvl) - 1.0) * 100.0 if sell_lvl > 0 else 0.0
     else:
         next_trigger_type = "Buy Trigger (+4%)"
         next_trigger_price = buy_lvl
         distance_pts = buy_lvl - signal_price
-        distance_pct = ((buy_lvl / signal_price) - 1.0) * 100.0
+        distance_pct = ((buy_lvl / signal_price) - 1.0) * 100.0 if signal_price > 0 else 0.0
 
-    boxx_latest = float(latest["boxx_raw"])
-    boxx_prev = float(prev["boxx_raw"])
-    boxx_chg_pct = ((boxx_latest / boxx_prev) - 1.0) * 100.0 if pd.notna(boxx_prev) else 0.0
+    boxx_latest = safe_float(latest["boxx_raw"])
+    boxx_prev = safe_float(prev["boxx_raw"], boxx_latest)
+    boxx_chg_pct = ((boxx_latest / boxx_prev) - 1.0) * 100.0 if boxx_prev > 0 else 0.0
 
     # Backtest since BOXX inception (total return)
     bt = valid.dropna(subset=["boxx_adj"]).copy()
-    bt["spy_ret"] = bt["spy_adj"].pct_change().fillna(0.0)
-    bt["boxx_ret"] = bt["boxx_adj"].pct_change().fillna(0.0)
-    bt["ndx_ret"] = bt["ndx_adj"].pct_change().fillna(0.0)
-    bt["tqqq_ret"] = bt["tqqq_adj"].pct_change().fillna(0.0)
+    if len(bt) < 2:
+        raise RuntimeError("Insufficient aligned BOXX/SPY history to compute backtest performance.")
 
+    bt["spy_ret"] = bt["spy_adj"].pct_change().replace([np.inf, -np.inf], 0.0).fillna(0.0)
+    bt["boxx_ret"] = bt["boxx_adj"].pct_change().replace([np.inf, -np.inf], 0.0).fillna(0.0)
     bt["strat_ret"] = np.where(bt["held_today"] == RISK_ON_ETF, bt["spy_ret"], bt["boxx_ret"])
-    bt["strat_tqqq_ret"] = np.where(
-        bt["held_today"] == RISK_ON_ETF, bt["tqqq_ret"], bt["boxx_ret"]
-    )
 
     bt["strat_equity"] = 10000.0 * (1.0 + bt["strat_ret"]).cumprod()
     bt["etf_equity"] = 10000.0 * (1.0 + bt["spy_ret"]).cumprod()
     bt["boxx_equity"] = 10000.0 * (1.0 + bt["boxx_ret"]).cumprod()
-    bt["ndx_equity"] = 10000.0 * (1.0 + bt["ndx_ret"]).cumprod()
-    bt["tqqq_equity"] = 10000.0 * (1.0 + bt["tqqq_ret"]).cumprod()
-    bt["strat_tqqq_equity"] = 10000.0 * (1.0 + bt["strat_tqqq_ret"]).cumprod()
+
+    has_ndx = "ndx_adj" in bt.columns and bt["ndx_adj"].notna().sum() >= 2
+    if has_ndx:
+        bt["ndx_ret"] = bt["ndx_adj"].pct_change().replace([np.inf, -np.inf], 0.0).fillna(0.0)
+        bt["ndx_equity"] = 10000.0 * (1.0 + bt["ndx_ret"]).cumprod()
+
+    has_tqqq = "tqqq_adj" in bt.columns and bt["tqqq_adj"].notna().sum() >= 2
+    if has_tqqq:
+        bt["tqqq_ret"] = bt["tqqq_adj"].pct_change().replace([np.inf, -np.inf], 0.0).fillna(0.0)
+        bt["tqqq_equity"] = 10000.0 * (1.0 + bt["tqqq_ret"]).cumprod()
+        bt["strat_tqqq_ret"] = np.where(
+            bt["held_today"] == RISK_ON_ETF, bt["tqqq_ret"], bt["boxx_ret"]
+        )
+        bt["strat_tqqq_equity"] = 10000.0 * (1.0 + bt["strat_tqqq_ret"]).cumprod()
 
     # Historical regime transition log (newest first)
     transitions = []
@@ -193,13 +272,37 @@ def main() -> None:
                     "execution_date": exec_date,
                     "to_asset": curr_reg,
                     "action": action,
-                    "signal_close": round(float(valid["spy_raw"].iloc[i]), 2),
-                    "dma200": round(float(valid["dma200"].iloc[i]), 2),
-                    "pct_vs_dma": round(float(valid["pct_vs_dma"].iloc[i]) * 100.0, 2),
+                    "signal_close": safe_round(valid["spy_raw"].iloc[i]),
+                    "dma200": safe_round(valid["dma200"].iloc[i]),
+                    "pct_vs_dma": safe_round(safe_float(valid["pct_vs_dma"].iloc[i]) * 100.0),
                     "status": "Pending Close" if (is_last_bar and is_intraday) else "Confirmed",
                 }
             )
     transitions.reverse()
+
+    performance = {
+        "start_date": bt.index[0].strftime("%Y-%m-%d"),
+        "end_date": bt.index[-1].strftime("%Y-%m-%d"),
+        "dates": [d.strftime("%Y-%m-%d") for d in bt.index],
+        "strat_equity": series_to_clean_list(bt["strat_equity"]),
+        "etf_equity": series_to_clean_list(bt["etf_equity"]),
+        "boxx_equity": series_to_clean_list(bt["boxx_equity"]),
+        "ndx_equity": series_to_clean_list(bt["ndx_equity"]) if has_ndx else None,
+        "tqqq_equity": series_to_clean_list(bt["tqqq_equity"]) if has_tqqq else None,
+        "strat_tqqq_equity": series_to_clean_list(bt["strat_tqqq_equity"]) if has_tqqq else None,
+        "strat_total_return_pct": round((safe_float(bt["strat_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
+        "etf_total_return_pct": round((safe_float(bt["etf_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
+        "strat_cagr_pct": calc_cagr_pct(bt["strat_equity"]),
+        "etf_cagr_pct": calc_cagr_pct(bt["etf_equity"]),
+        "strat_max_dd_pct": calc_max_drawdown_pct(bt["strat_equity"]),
+        "etf_max_dd_pct": calc_max_drawdown_pct(bt["etf_equity"]),
+        "ndx_total_return_pct": round((safe_float(bt["ndx_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2) if has_ndx else None,
+        "ndx_max_dd_pct": calc_max_drawdown_pct(bt["ndx_equity"]) if has_ndx else None,
+        "tqqq_total_return_pct": round((safe_float(bt["tqqq_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2) if has_tqqq else None,
+        "tqqq_max_dd_pct": calc_max_drawdown_pct(bt["tqqq_equity"]) if has_tqqq else None,
+        "strat_tqqq_total_return_pct": round((safe_float(bt["strat_tqqq_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2) if has_tqqq else None,
+        "strat_tqqq_max_dd_pct": calc_max_drawdown_pct(bt["strat_tqqq_equity"]) if has_tqqq else None,
+    }
 
     payload = {
         "meta": {
@@ -208,6 +311,7 @@ def main() -> None:
             "risk_off_etf": RISK_OFF_ETF,
             "latest_bar_date": latest_date_str,
             "updated_ny": now_ny.strftime("%Y-%m-%d %I:%M %p ET"),
+            "updated_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
             "market_status": market_status,
             "is_intraday": is_intraday,
         },
@@ -236,38 +340,17 @@ def main() -> None:
             "dma200": series_to_clean_list(valid["dma200"]),
             "buy_band": series_to_clean_list(valid["buy_band"]),
             "sell_band": series_to_clean_list(valid["sell_band"]),
-            "ndx": series_to_clean_list(valid["ndx_adj"]),
-            "tqqq": series_to_clean_list(valid["tqqq_adj"]),
+            "ndx": series_to_clean_list(valid["ndx_adj"]) if "ndx_adj" in valid.columns else None,
+            "tqqq": series_to_clean_list(valid["tqqq_adj"]) if "tqqq_adj" in valid.columns else None,
         },
-        "performance": {
-            "start_date": bt.index[0].strftime("%Y-%m-%d"),
-            "end_date": bt.index[-1].strftime("%Y-%m-%d"),
-            "dates": [d.strftime("%Y-%m-%d") for d in bt.index],
-            "strat_equity": series_to_clean_list(bt["strat_equity"]),
-            "etf_equity": series_to_clean_list(bt["etf_equity"]),
-            "boxx_equity": series_to_clean_list(bt["boxx_equity"]),
-            "ndx_equity": series_to_clean_list(bt["ndx_equity"]),
-            "tqqq_equity": series_to_clean_list(bt["tqqq_equity"]),
-            "strat_tqqq_equity": series_to_clean_list(bt["strat_tqqq_equity"]),
-            "strat_total_return_pct": round((float(bt["strat_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
-            "etf_total_return_pct": round((float(bt["etf_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
-            "strat_cagr_pct": calc_cagr_pct(bt["strat_equity"]),
-            "etf_cagr_pct": calc_cagr_pct(bt["etf_equity"]),
-            "strat_max_dd_pct": calc_max_drawdown_pct(bt["strat_equity"]),
-            "etf_max_dd_pct": calc_max_drawdown_pct(bt["etf_equity"]),
-            "ndx_total_return_pct": round((float(bt["ndx_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
-            "ndx_max_dd_pct": calc_max_drawdown_pct(bt["ndx_equity"]),
-            "tqqq_total_return_pct": round((float(bt["tqqq_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
-            "tqqq_max_dd_pct": calc_max_drawdown_pct(bt["tqqq_equity"]),
-            "strat_tqqq_total_return_pct": round((float(bt["strat_tqqq_equity"].iloc[-1]) / 10000.0 - 1.0) * 100.0, 2),
-            "strat_tqqq_max_dd_pct": calc_max_drawdown_pct(bt["strat_tqqq_equity"]),
-        },
+        "performance": performance,
         "transitions": transitions,
     }
 
+    serialized = json.dumps(payload, indent=2, allow_nan=False)
     for out_dir in (Path("data"), Path("dist/data")):
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "strat43.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        (out_dir / "strat43.json").write_text(serialized, encoding="utf-8")
 
     print(
         f"Updated strat43.json ({latest_date_str}): SPY=${signal_price:.2f}, "

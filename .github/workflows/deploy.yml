@@ -1,6 +1,78 @@
-- name: Assemble static site in dist/
+name: Update Strat43 Data & Deploy Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  schedule:
+    # Runs 24/7 once every hour at :08 past the hour (UTC)
+    - cron: "8 * * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Python dependencies
         run: |
-          mkdir -p dist
+          python -m pip install --upgrade pip
+          pip install --upgrade -r requirements.txt
+
+      - name: Fetch live market data & calculate Strat43 signals
+        run: |
+          if [ -f "scripts/fetch_data.py" ]; then
+            python scripts/fetch_data.py
+          elif [ -f "fetch_data.py" ]; then
+            python fetch_data.py
+          else
+            echo "Error: fetch_data.py not found in scripts/ or repository root." >&2
+            exit 1
+          fi
+
+      - name: Assemble & verify static site in dist/
+        run: |
+          mkdir -p dist/data
           cp index.html dist/index.html
-          cp -r data dist/data
+          if [ ! -s dist/data/strat43.json ]; then
+            echo "Error: dist/data/strat43.json is missing or empty." >&2
+            exit 1
+          fi
+          python -m json.tool dist/data/strat43.json > /dev/null
           touch dist/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "./dist"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
