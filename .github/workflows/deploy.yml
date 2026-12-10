@@ -1,63 +1,6 @@
-name: Update Strat43 Data & Deploy Pages
-
-on:
-  push:
-    branches: ["main"]
-  workflow_dispatch: # Allows manual refresh anytime from the Actions tab
-  schedule:
-    # Runs once every hour, every day (24/7), at :08 past the hour in UTC
-    # (offset from :00 to avoid GitHub's top-of-the-hour scheduler queue delays)
-    - cron: "8 * * * *"
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-          cache: "pip"
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
-
-      - name: Fetch live market data & calculate Strat43 signals
-        run: python scripts/fetch_data.py
-
-      - name: Assemble static site in dist/
+- name: Assemble static site in dist/
         run: |
           mkdir -p dist
           cp index.html dist/index.html
+          cp -r data dist/data
           touch dist/.nojekyll
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v6
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: "./dist"
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
