@@ -5,12 +5,9 @@ on:
     branches: ["main"]
   workflow_dispatch: # Allows manual refresh anytime from the Actions tab
   schedule:
-      # Two fixed daily refreshes, Monday–Friday, in UTC.
-      # GitHub cron is UTC only; the offsets below cover both US time zones:
-      #   14:00 UTC = 09:00 EST (Nov–Mar) / 10:00 EDT (Mar–Nov)
-      #   23:00 UTC = 18:00 EST (Nov–Mar) / 19:00 EDT (Mar–Nov)
-      - cron: "0 14 * * 1-5"   # pre-market / midday open check
-      - cron: "0 23 * * 1-5"   # post-close confirmation
+    # Runs once every hour, every day (24/7), at :08 past the hour in UTC
+    # (offset from :00 to avoid GitHub's top-of-the-hour scheduler queue delays)
+    - cron: "8 * * * *"
 
 permissions:
   contents: read
