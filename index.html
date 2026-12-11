@@ -31,12 +31,7 @@
       </div>
       <div class="text-xs text-slate-400 md:text-right space-y-1">
         <div>Latest Data Bar: <span id="latestBarDate" class="text-slate-200 font-medium">--</span></div>
-        <div class="flex md:justify-end items-center gap-2">
-          <span>Last Refreshed: <span id="lastUpdated" class="text-slate-200 font-medium">--</span></span>
-          <button id="refreshBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
-            Refresh
-          </button>
-        </div>
+        <div>Last Refreshed: <span id="lastUpdated" class="text-slate-200 font-medium">--</span></div>
       </div>
     </header>
 
@@ -130,9 +125,9 @@
 
         <div class="relative mt-2 text-[11px] text-slate-400 font-mono">
           <span class="absolute left-0">-10%</span>
-          <span class="absolute -translate-x-1/2 text-rose-400 font-semibold" style="left: 35%">-3% (BOXX)</span>
+          <span class="absolute -translate-x-1/2 text-rose-400 font-semibold" style="left: 35%">-3%</span>
           <span class="absolute -translate-x-1/2 text-amber-400" style="left: 50%">0% (DMA)</span>
-          <span class="absolute -translate-x-1/2 text-emerald-400 font-semibold" style="left: 70%">+4% (SPY)</span>
+          <span class="absolute -translate-x-1/2 text-emerald-400 font-semibold" style="left: 70%">+4%</span>
           <span class="absolute right-0">+10%</span>
         </div>
       </div>
@@ -624,9 +619,6 @@
         document.getElementById("signalSubtext").textContent = `Could not load ./data/strat43.json (${err.message}).`;
       }
     }
-
-    // Manual refresh button
-    document.getElementById("refreshBtn").addEventListener("click", () => loadDashboard());
 
     // Price Chart Overlay Toggles
     const btnPriceNdx = document.getElementById("togglePriceNdx");
