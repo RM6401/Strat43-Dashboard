@@ -85,6 +85,7 @@
             <span id="boxxTickerLabel" class="text-sky-400 font-semibold">BOXX</span>
             <span><span id="boxxPrice" class="text-white font-semibold">--</span> <span id="boxxChg" class="text-xs">--</span></span>
           </div>
+          <div id="boxxStaleNote" class="hidden text-[11px] text-amber-400">BOXX bar lagged; showing last available close</div>
         </div>
       </div>
 
@@ -211,7 +212,7 @@
     </section>
 
     <footer class="text-center text-xs text-slate-500 pt-2 pb-6">
-      Strat43 Dashboard &bull; Market data sourced via Yahoo Finance (yfinance) &bull; Automated hourly (:08 UTC) via GitHub Actions &bull; For informational purposes only, not financial advice.
+      Strat43 Dashboard &bull; Market data sourced via Yahoo Finance (yfinance) &bull; Automated Mon&ndash;Fri hourly (13:08&ndash;22:08 UTC) + 21:25 UTC post-close via GitHub Actions &bull; For informational purposes only, not financial advice.
     </footer>
   </div>
 
@@ -240,6 +241,33 @@
       el.className = active
         ? `px-2.5 py-1 text-xs font-medium rounded border transition disabled:opacity-40 disabled:cursor-not-allowed ${activeClasses}`
         : "px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 transition disabled:opacity-40 disabled:cursor-not-allowed";
+    }
+
+    function getDataStaleness(meta) {
+      let updatedMs = NaN;
+      if (meta.updated_utc_iso) {
+        updatedMs = Date.parse(meta.updated_utc_iso);
+      } else if (meta.updated_utc) {
+        updatedMs = Date.parse(meta.updated_utc.replace(" UTC", "Z").replace(" ", "T"));
+      }
+      if (!Number.isFinite(updatedMs)) return { isStale: false, ageHours: 0 };
+
+      const ageHours = (Date.now() - updatedMs) / 36e5;
+      // Inspect current day/hour in America/New_York to avoid weekend false alarms
+      const nyParts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        weekday: "short",
+        hour: "2-digit",
+        hour12: false,
+      }).formatToParts(new Date());
+      const nyWeekday = nyParts.find((p) => p.type === "weekday")?.value || "";
+      const nyHour = Number(nyParts.find((p) => p.type === "hour")?.value || 0);
+      const isWeekday = !["Sat", "Sun"].includes(nyWeekday);
+
+      // During Mon-Fri 10:00-18:00 ET, hourly Actions should keep data < 4h old.
+      // Outside those windows (nights/weekends/3-day holidays), allow up to 80h.
+      const isStale = (isWeekday && nyHour >= 10 && nyHour < 18) ? ageHours > 4 : ageHours > 80;
+      return { isStale, ageHours };
     }
 
     function renderPriceChart() {
@@ -499,10 +527,16 @@
         document.getElementById("lastUpdated").textContent = meta.updated_ny;
 
         const badge = document.getElementById("marketStatusBadge");
-        badge.textContent = meta.market_status;
-        badge.className = meta.is_intraday
-          ? "text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40"
-          : "text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+        const { isStale, ageHours } = getDataStaleness(meta);
+        if (isStale) {
+          badge.textContent = `Stale Data (${Math.floor(ageHours)}h old — Check Actions)`;
+          badge.className = "text-xs font-semibold px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40";
+        } else {
+          badge.textContent = meta.market_status;
+          badge.className = meta.is_intraday
+            ? "text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40"
+            : "text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+        }
 
         // Signal Banner
         const banner = document.getElementById("signalBanner");
@@ -542,7 +576,7 @@
           eyebrow.textContent = "RISK-ON REGIME — NO TRADE NEEDED";
           eyebrow.className = "text-xs font-bold uppercase tracking-wider text-emerald-400";
           headline.textContent = `HOLD ${meta.risk_on_etf}`;
-          subtext.textContent = `SPY (${fmtUsd(current.signal_price)}) remains $${fmtNum(absDistPts)} (+${fmtNum(absDistPct)}%) above the -3% sell trigger (${fmtUsd(current.sell_level)}).`;
+          subtext.textContent = `SPY (${fmtUsd(current.signal_price)}) has a $${fmtNum(absDistPts)} (-${fmtNum(absDistPct)}% drop) buffer above the -3% sell trigger (${fmtUsd(current.sell_level)}).`;
         } else {
           banner.style.borderColor = "#0284c7";
           banner.style.background = "linear-gradient(135deg, rgba(56,189,248,0.12), #111827 65%)";
@@ -574,6 +608,7 @@
         document.getElementById("boxxPrice").textContent = fmtUsd(current.boxx_price);
         document.getElementById("boxxChg").textContent = fmtSignedPct(current.boxx_chg_pct);
         document.getElementById("boxxChg").className = `text-xs ${colorClass(current.boxx_chg_pct)}`;
+        document.getElementById("boxxStaleNote").classList.toggle("hidden", !meta.boxx_is_stale);
 
         document.getElementById("stratReturn").textContent = fmtSignedPct(performance.strat_total_return_pct);
         document.getElementById("spyReturnSub").textContent = `${meta.risk_on_etf}: ${fmtSignedPct(performance.etf_total_return_pct)} | Max DD: ${fmtNum(performance.strat_max_dd_pct)}% vs ${fmtNum(performance.etf_max_dd_pct)}%`;
@@ -670,7 +705,7 @@
     });
 
     loadDashboard();
-    // Auto-poll every 5 minutes so open tabs pick up hourly :08 deployments automatically
+    // Auto-poll every 5 minutes so open tabs pick up fresh deployments automatically
     setInterval(loadDashboard, 5 * 60 * 1000);
   </script>
 </body>

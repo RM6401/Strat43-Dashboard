@@ -16,25 +16,81 @@ RISK_ON_ETF = "SPY"
 RISK_OFF_ETF = "BOXX"
 START_DATE = "2021-01-01"  # Guarantees >1 year of SPY warmup prior to BOXX inception (Dec 2022)
 
-BUY_THRESHOLD = 0.04   # +4% above 200 DMA -> switch to Risk-On (SPY)
-SELL_THRESHOLD = -0.03 # -3% below 200 DMA -> switch to Risk-Off (BOXX)
+BUY_THRESHOLD = 0.04    # +4% above 200 DMA -> switch to Risk-On (SPY)
+SELL_THRESHOLD = -0.03  # -3% below 200 DMA -> switch to Risk-Off (BOXX)
 
 NY_TZ = ZoneInfo("America/New_York")
+UTC_TZ = ZoneInfo("UTC")
 
 
 def normalize_index(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Normalize DatetimeIndex to timezone-naive midnight dates in US/Eastern trading calendar.
+    Guards against UTC-midnight daily bars shifting backward by 1 day on tz conversion.
+    """
     idx = pd.to_datetime(df.index)
     if idx.tz is not None:
-        idx = idx.tz_convert(NY_TZ).tz_localize(None)
+        tz_name = str(idx.tz)
+        if tz_name in ("UTC", "Etc/UTC", "UTC+00:00") and (idx.hour == 0).all():
+            idx = idx.tz_localize(None)
+        else:
+            idx = idx.tz_convert(NY_TZ).tz_localize(None)
     df = df.copy()
     df.index = idx.normalize()
     return df[~df.index.duplicated(keep="last")].sort_index()
 
 
-def download_ticker(ticker: str, retries: int = 4) -> pd.DataFrame:
+def _extract_raw_adj(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df = normalize_index(df)
+
+    if "Close" not in df.columns:
+        raise ValueError(f"Missing 'Close' column for {ticker}")
+
+    out = pd.DataFrame(index=df.index)
+    out["raw"] = pd.to_numeric(df["Close"], errors="coerce")
+    if "Adj Close" in df.columns:
+        out["adj"] = pd.to_numeric(df["Adj Close"], errors="coerce")
+    else:
+        out["adj"] = out["raw"]
+
+    out = out.dropna(subset=["raw"])
+    out["adj"] = out["adj"].fillna(out["raw"])
+    return out
+
+
+def _fetch_live_intraday_price(ticker: str, now_ny: datetime) -> Optional[float]:
     """
-    Download daily Close (unadjusted for dividends) and Adj Close (total return)
-    in a single request with exponential backoff + jitter.
+    During US regular trading hours (Mon-Fri 09:31-16:15 ET), fetch the latest 1-minute bar
+    only if Yahoo actually has bars dated today (prevents fabricating bars on market holidays).
+    """
+    if not (now_ny.weekday() < 5 and dt_time(9, 31) <= now_ny.time() <= dt_time(16, 15)):
+        return None
+    try:
+        intraday = yf.Ticker(ticker).history(period="1d", interval="1m", prepost=False)
+        if intraday is None or intraday.empty or "Close" not in intraday.columns:
+            return None
+        closes = pd.to_numeric(intraday["Close"], errors="coerce").dropna()
+        if closes.empty:
+            return None
+        last_ts = pd.Timestamp(closes.index[-1])
+        if last_ts.tzinfo is not None:
+            last_ts = last_ts.tz_convert(NY_TZ)
+        if last_ts.date() != now_ny.date():
+            return None
+        val = float(closes.iloc[-1])
+        return val if math.isfinite(val) and val > 0 else None
+    except Exception as exc:
+        print(f"Info: 1m intraday check skipped for {ticker} ({exc})")
+        return None
+
+
+def download_ticker(ticker: str, retries: int = 4, patch_intraday: bool = True) -> pd.DataFrame:
+    """
+    Download daily Close (unadjusted for dividends) and Adj Close (total return),
+    overlay a short 5-day tail fetch to work around yfinance missing/NaN latest-bar bugs
+    on multi-year queries, and optionally patch with the latest regular-session 1m bar.
     """
     last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
@@ -48,31 +104,48 @@ def download_ticker(ticker: str, retries: int = 4) -> pd.DataFrame:
                 multi_level_index=False,
                 progress=False,
                 threads=False,
+                repair=True,
             )
-            if df is not None and not df.empty:
-                if isinstance(df.columns, pd.MultiIndex):
-                    df.columns = df.columns.get_level_values(0)
-                df = normalize_index(df)
+            if df is None or df.empty:
+                raise ValueError(f"Empty history returned for {ticker}")
 
-                if "Close" not in df.columns:
-                    raise ValueError(f"Missing 'Close' column for {ticker}")
+            out = _extract_raw_adj(df, ticker)
 
-                out = pd.DataFrame(index=df.index)
-                out["raw"] = pd.to_numeric(df["Close"], errors="coerce")
-                if "Adj Close" in df.columns:
-                    out["adj"] = pd.to_numeric(df["Adj Close"], errors="coerce")
-                else:
-                    out["adj"] = out["raw"]
+            # Short-window tail fetch reliably includes the most recent trading bar
+            tail = yf.download(
+                ticker,
+                period="5d",
+                interval="1d",
+                auto_adjust=False,
+                actions=False,
+                multi_level_index=False,
+                progress=False,
+                threads=False,
+                repair=True,
+            )
+            if tail is not None and not tail.empty:
+                tail_out = _extract_raw_adj(tail, ticker)
+                if not tail_out.empty:
+                    out = pd.concat([out, tail_out])
+                    out = out[~out.index.duplicated(keep="last")].sort_index()
 
-                out = out.dropna(subset=["raw"])
-                out["adj"] = out["adj"].fillna(out["raw"])
-                if not out.empty:
-                    return out
+            # During regular US session, update/insert today's bar using live 1m close
+            if patch_intraday:
+                now_ny = datetime.now(NY_TZ)
+                live_px = _fetch_live_intraday_price(ticker, now_ny)
+                if live_px is not None:
+                    today_ts = pd.Timestamp(now_ny.date())
+                    out.loc[today_ts, "raw"] = live_px
+                    out.loc[today_ts, "adj"] = live_px
+                    out = out.sort_index()
+
+            if not out.empty:
+                return out
         except Exception as exc:
             last_err = exc
 
         if attempt < retries:
-            sleep_s = (attempt * 2.5) + random.uniform(0.5, 2.0)
+            sleep_s = (attempt * 3.0) + random.uniform(1.0, 2.5)
             time.sleep(sleep_s)
 
     raise RuntimeError(f"Failed to download data for {ticker}: {last_err}")
@@ -80,7 +153,7 @@ def download_ticker(ticker: str, retries: int = 4) -> pd.DataFrame:
 
 def safe_download_optional(ticker: str) -> Optional[pd.DataFrame]:
     try:
-        return download_ticker(ticker, retries=3)
+        return download_ticker(ticker, retries=3, patch_intraday=False)
     except Exception as exc:
         print(f"Warning: optional overlay {ticker} unavailable ({exc}); continuing without it.")
         return None
@@ -124,14 +197,14 @@ def series_to_clean_list(series: pd.Series, decimals: int = 2) -> list:
 
 def main() -> None:
     # Required core tickers
-    spy_df = download_ticker(SIGNAL_TICKER)
-    time.sleep(0.8)
-    boxx_df = download_ticker(RISK_OFF_ETF)
-    time.sleep(0.8)
+    spy_df = download_ticker(SIGNAL_TICKER, patch_intraday=True)
+    time.sleep(1.0)
+    boxx_df = download_ticker(RISK_OFF_ETF, patch_intraday=True)
+    time.sleep(1.0)
 
     # Optional overlay tickers (gracefully degrade if Yahoo hiccups)
     ndx_df = safe_download_optional("^NDX")
-    time.sleep(0.8)
+    time.sleep(1.0)
     tqqq_df = safe_download_optional("TQQQ")
 
     # Build master frame on SPY trading calendar
@@ -145,6 +218,7 @@ def main() -> None:
 
     # Align BOXX and forward-fill only after its first valid trading date
     first_boxx_date = boxx_df.index.min()
+    last_boxx_date = boxx_df.index.max()
     df["boxx_raw"] = boxx_df["raw"].reindex(df.index)
     df["boxx_adj"] = boxx_df["adj"].reindex(df.index)
     after_boxx = df.index >= first_boxx_date
@@ -152,8 +226,10 @@ def main() -> None:
     df.loc[after_boxx, "boxx_adj"] = df.loc[after_boxx, "boxx_adj"].ffill()
 
     if ndx_df is not None:
+        df["ndx_raw"] = ndx_df["raw"].reindex(df.index).ffill()
         df["ndx_adj"] = ndx_df["adj"].reindex(df.index).ffill()
     if tqqq_df is not None:
+        df["tqqq_raw"] = tqqq_df["raw"].reindex(df.index).ffill()
         df["tqqq_adj"] = tqqq_df["adj"].reindex(df.index).ffill()
 
     # Keep rows once 200 DMA is valid
@@ -179,10 +255,17 @@ def main() -> None:
 
     # Market session status in New York time
     now_ny = datetime.now(NY_TZ)
-    now_utc = datetime.now(ZoneInfo("UTC"))
+    now_utc = datetime.now(UTC_TZ)
     latest_ts = valid.index[-1]
     latest_date_str = latest_ts.strftime("%Y-%m-%d")
     today_ny_str = now_ny.strftime("%Y-%m-%d")
+
+    boxx_is_stale = bool(last_boxx_date < latest_ts)
+    if boxx_is_stale:
+        print(
+            f"Warning: BOXX latest bar ({last_boxx_date.strftime('%Y-%m-%d')}) "
+            f"lags SPY ({latest_date_str}); forward-filled latest BOXX value."
+        )
 
     is_weekday = now_ny.weekday() < 5
     is_intraday = (
@@ -210,16 +293,17 @@ def main() -> None:
     target_next_day = str(latest["regime_at_close"])
     switch_triggered = held_today != target_next_day
 
+    # Distance expressed as $ and % move needed from current SPY price to reach the next flip trigger
     if target_next_day == RISK_ON_ETF:
         next_trigger_type = "Sell Trigger (-3%)"
         next_trigger_price = sell_lvl
         distance_pts = signal_price - sell_lvl
-        distance_pct = ((signal_price / sell_lvl) - 1.0) * 100.0 if sell_lvl > 0 else 0.0
+        distance_pct = ((signal_price - sell_lvl) / signal_price) * 100.0 if signal_price > 0 else 0.0
     else:
         next_trigger_type = "Buy Trigger (+4%)"
         next_trigger_price = buy_lvl
         distance_pts = buy_lvl - signal_price
-        distance_pct = ((buy_lvl / signal_price) - 1.0) * 100.0 if signal_price > 0 else 0.0
+        distance_pct = ((buy_lvl - signal_price) / signal_price) * 100.0 if signal_price > 0 else 0.0
 
     boxx_latest = safe_float(latest["boxx_raw"])
     boxx_prev = safe_float(prev["boxx_raw"], boxx_latest)
@@ -312,8 +396,10 @@ def main() -> None:
             "latest_bar_date": latest_date_str,
             "updated_ny": now_ny.strftime("%Y-%m-%d %I:%M %p ET"),
             "updated_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+            "updated_utc_iso": now_utc.isoformat(),
             "market_status": market_status,
             "is_intraday": is_intraday,
+            "boxx_is_stale": boxx_is_stale,
         },
         "current": {
             "held_today": held_today,
@@ -340,8 +426,8 @@ def main() -> None:
             "dma200": series_to_clean_list(valid["dma200"]),
             "buy_band": series_to_clean_list(valid["buy_band"]),
             "sell_band": series_to_clean_list(valid["sell_band"]),
-            "ndx": series_to_clean_list(valid["ndx_adj"]) if "ndx_adj" in valid.columns else None,
-            "tqqq": series_to_clean_list(valid["tqqq_adj"]) if "tqqq_adj" in valid.columns else None,
+            "ndx": series_to_clean_list(valid["ndx_raw"]) if "ndx_raw" in valid.columns else None,
+            "tqqq": series_to_clean_list(valid["tqqq_raw"]) if "tqqq_raw" in valid.columns else None,
         },
         "performance": performance,
         "transitions": transitions,
@@ -352,9 +438,13 @@ def main() -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "strat43.json").write_text(serialized, encoding="utf-8")
 
+    # Verbose tail verification in Actions logs
+    print("Last 3 SPY bars:")
+    print(valid[["spy_raw", "spy_adj", "dma200", "pct_vs_dma"]].tail(3).to_string())
     print(
         f"Updated strat43.json ({latest_date_str}): SPY=${signal_price:.2f}, "
-        f"200 DMA=${dma200_val:.2f} ({pct_vs_dma_val:+.2f}%), Target={target_next_day}"
+        f"200 DMA=${dma200_val:.2f} ({pct_vs_dma_val:+.2f}%), "
+        f"Held={held_today}, Target={target_next_day}"
     )
 
 

@@ -3,13 +3,17 @@ name: Update Strat43 Data & Deploy Pages
 on:
   push:
     branches: ["main"]
+    paths-ignore:
+      - "data/strat43.json"
   workflow_dispatch:
   schedule:
-    # Runs 24/7 once every hour at :08 past the hour (UTC)
-    - cron: "8 * * * *"
+    # Mon-Fri hourly during & shortly after US market hours (covers both EST and EDT)
+    - cron: "8 13-22 * * 1-5"
+    # Post-close settlement pass (4:25 PM EST / 5:25 PM EDT)
+    - cron: "25 21 * * 1-5"
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -23,12 +27,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install Python dependencies
@@ -58,11 +62,24 @@ jobs:
           python -m json.tool dist/data/strat43.json > /dev/null
           touch dist/.nojekyll
 
+      - name: Commit updated strat43.json to main
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/strat43.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update strat43.json [skip ci]"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          fi
+
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: "./dist"
 
@@ -75,4 +92,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
