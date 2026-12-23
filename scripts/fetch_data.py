@@ -89,12 +89,13 @@ def _fetch_live_intraday_price(ticker: str, now_ny: datetime) -> Optional[float]
 def download_ticker(ticker: str, retries: int = 4, patch_intraday: bool = True) -> pd.DataFrame:
     """
     Download daily Close (unadjusted for dividends) and Adj Close (total return),
-    overlay a short 5-day tail fetch to work around yfinance missing/NaN latest-bar bugs
-    on multi-year queries, and optionally patch with the latest regular-session 1m bar.
+    overlaying both a 5-day tail and a 1-day tail (working around the yfinance 1.9.0
+    period>1d NaN latest-bar bug), plus an optional regular-session 1m live patch.
     """
     last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
         try:
+            # Layer 1: Full daily history (repair=False avoids repair side-effects on US ETFs)
             df = yf.download(
                 ticker,
                 start=START_DATE,
@@ -104,15 +105,15 @@ def download_ticker(ticker: str, retries: int = 4, patch_intraday: bool = True) 
                 multi_level_index=False,
                 progress=False,
                 threads=False,
-                repair=True,
+                repair=False,
             )
             if df is None or df.empty:
                 raise ValueError(f"Empty history returned for {ticker}")
 
             out = _extract_raw_adj(df, ticker)
 
-            # Short-window tail fetch reliably includes the most recent trading bar
-            tail = yf.download(
+            # Layer 2a: 5-day tail fetch
+            tail5 = yf.download(
                 ticker,
                 period="5d",
                 interval="1d",
@@ -121,15 +122,33 @@ def download_ticker(ticker: str, retries: int = 4, patch_intraday: bool = True) 
                 multi_level_index=False,
                 progress=False,
                 threads=False,
-                repair=True,
+                repair=False,
             )
-            if tail is not None and not tail.empty:
-                tail_out = _extract_raw_adj(tail, ticker)
-                if not tail_out.empty:
-                    out = pd.concat([out, tail_out])
+            if tail5 is not None and not tail5.empty:
+                tail5_out = _extract_raw_adj(tail5, ticker)
+                if not tail5_out.empty:
+                    out = pd.concat([out, tail5_out])
                     out = out[~out.index.duplicated(keep="last")].sort_index()
 
-            # During regular US session, update/insert today's bar using live 1m close
+            # Layer 2b: 1-day tail fetch (specifically works around yfinance 1.9.0 bug where
+            # period > 1d returns NaN OHLC for the newest bar while period="1d" succeeds)
+            try:
+                tail1 = yf.Ticker(ticker).history(
+                    period="1d",
+                    interval="1d",
+                    auto_adjust=False,
+                    actions=False,
+                    repair=False,
+                )
+                if tail1 is not None and not tail1.empty:
+                    tail1_out = _extract_raw_adj(tail1, ticker)
+                    if not tail1_out.empty:
+                        out = pd.concat([out, tail1_out])
+                        out = out[~out.index.duplicated(keep="last")].sort_index()
+            except Exception as exc:
+                print(f"Info: 1d tail check skipped for {ticker} ({exc})")
+
+            # Layer 3: During regular US session, update/insert today's bar using live 1m close
             if patch_intraday:
                 now_ny = datetime.now(NY_TZ)
                 live_px = _fetch_live_intraday_price(ticker, now_ny)
@@ -196,6 +215,8 @@ def series_to_clean_list(series: pd.Series, decimals: int = 2) -> list:
 
 
 def main() -> None:
+    print(f"Running fetch_data.py with yfinance {yf.__version__}")
+
     # Required core tickers
     spy_df = download_ticker(SIGNAL_TICKER, patch_intraday=True)
     time.sleep(1.0)
@@ -212,6 +233,7 @@ def main() -> None:
     df["spy_raw"] = spy_df["raw"]
     df["spy_adj"] = spy_df["adj"]
     df["dma200"] = df["spy_raw"].rolling(window=200, min_periods=200).mean()
+    df["dma200_adj"] = df["spy_adj"].rolling(window=200, min_periods=200).mean()
     df["buy_band"] = df["dma200"] * (1.0 + BUY_THRESHOLD)
     df["sell_band"] = df["dma200"] * (1.0 + SELL_THRESHOLD)
     df["pct_vs_dma"] = (df["spy_raw"] / df["dma200"]) - 1.0
@@ -285,6 +307,7 @@ def main() -> None:
     prev_signal_price = safe_float(prev["spy_raw"], signal_price)
     signal_chg_pct = ((signal_price / prev_signal_price) - 1.0) * 100.0 if prev_signal_price > 0 else 0.0
     dma200_val = safe_float(latest["dma200"])
+    dma200_adj_val = safe_float(latest["dma200_adj"])
     pct_vs_dma_val = safe_float(latest["pct_vs_dma"]) * 100.0
     buy_lvl = safe_float(latest["buy_band"])
     sell_lvl = safe_float(latest["sell_band"])
@@ -408,6 +431,7 @@ def main() -> None:
             "signal_price": round(signal_price, 2),
             "signal_chg_pct": round(signal_chg_pct, 2),
             "dma200": round(dma200_val, 2),
+            "dma200_adj": round(dma200_adj_val, 2),
             "pct_vs_dma": round(pct_vs_dma_val, 2),
             "buy_level": round(buy_lvl, 2),
             "sell_level": round(sell_lvl, 2),
@@ -439,12 +463,12 @@ def main() -> None:
         (out_dir / "strat43.json").write_text(serialized, encoding="utf-8")
 
     # Verbose tail verification in Actions logs
-    print("Last 3 SPY bars:")
-    print(valid[["spy_raw", "spy_adj", "dma200", "pct_vs_dma"]].tail(3).to_string())
+    print("Last 5 SPY bars:")
+    print(valid[["spy_raw", "spy_adj", "dma200", "dma200_adj", "pct_vs_dma"]].tail(5).to_string())
     print(
         f"Updated strat43.json ({latest_date_str}): SPY=${signal_price:.2f}, "
-        f"200 DMA=${dma200_val:.2f} ({pct_vs_dma_val:+.2f}%), "
-        f"Held={held_today}, Target={target_next_day}"
+        f"200 DMA (unadj)=${dma200_val:.2f} / (adj)=${dma200_adj_val:.2f} "
+        f"({pct_vs_dma_val:+.2f}%), Held={held_today}, Target={target_next_day}"
     )
 
 
